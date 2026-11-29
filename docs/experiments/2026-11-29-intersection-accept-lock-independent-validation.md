@@ -59,6 +59,29 @@ Eval.3/5固定入力でも1.0秒対照を悪化させず、山下方式との差
 Accept後結合の寄与が支持される。再現しなければ、周期探索を終了し、方向・turn・競合点別の
 捕捉範囲を測定したうえで、判断再評価とAccept済み経路更新を分離する設計へ進む。
 
+## 0.7秒不採用時の次設計gate
+
+現実装のlock keyは`(receiver, sender, desired_path_id)`である。Accept判定時には同時に
+代替経路を生成し、Acceptならその経路をagreement待ちまたはplanned pathへ適用する。
+同一desired path IDはlock中に処理全体が抑止される一方、新しいpath IDは即時に新規判断される。
+したがって現状の固定周期は、判断の安定化と経路更新頻度を同じkey・同じ時間で結合している。
+
+0.7秒が事前gateを満たさない場合だけ、次を満たすevent-driven診断実装を検討する。
+
+1. Acceptの意思だけを識別子として保持し、古い代替軌跡、agreement packet、速度指令は保持しない。
+2. 実行用代替経路は現時点の車両状態から再生成し、物理実行可能性と衝突回避を毎回検査する。
+3. sender、物理競合領域、参加車両集合、希望経路消失、実行可能性のいずれかが変われば、
+   時間切れを待たず意思を破棄して判断をやり直す。
+4. desired path IDの更新だけでは同じ物理競合を別判断として再発火させない。ただし、以前試した
+   agreement leaseのように古いAcceptを無条件再利用せず、参加車両集合と競合領域一致を必須とする。
+5. `intent_created/refreshed/released`、release理由、経路再生成、適用、取消を診断ログへ残し、
+   Eval.3のRB/RL停止増加とEval.5 seed 15/20のReject増幅がどう変わるかを先に測る。
+
+この設計は、既存の二段階合流実装にある「識別子だけのreservation、軌跡・速度指令を保持しない、
+sender/participant/path消失でrelease」という境界を参考にできる。ただし交差点へそのまま適用せず、
+まず既存traceから安定した物理競合keyを定義し、回帰テストと15-run development診断を用意する。
+独立検証の結果が出る前に挙動変更や次batch起動は行わない。
+
 ## 条件
 
 | 形状 | 交通量 (veh/h) | seed | 方式 | run |
