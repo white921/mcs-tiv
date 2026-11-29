@@ -1,7 +1,7 @@
 # 交差点のAccept後判断ロック中間周期スイープ
 
 - 台帳ID: `2026-11-29-intersection-accept-lock-sweep`
-- 状態: `running`
+- 状態: `completed`
 - 分類: `diagnostic development timing sweep`
 
 ## 目的
@@ -62,3 +62,40 @@ development seedであるため、選定された場合も一般的優越性を�
   runner 3を確認。全15 manifestでsource、開始時clean、generic lock 1.0秒、
   Accept lock 0.3秒、Reject lock 1.0秒、heading fallback有効が一致し、失敗は0。
 - 各波は子batchがすべてreturn code 0の場合だけ次へ進み、失敗は自動再実行しない。
+
+## 2026-11-29 結果
+
+- 新規45/45 runが正常終了し、失敗0、物理衝突0だった。全runでsource commit、
+  開始時clean、source unchanged、固定入力hash、Python 3.15.1、SUMO 1.28.0、
+  generic lock 1.0秒、各Accept lock、Reject lock 1.0秒、heading fallback、必須artifact、
+  checkpoint、致命ログなしを監査した。
+- 3波の全child cohortはreturn code 0。終了後はunit `inactive/dead`、`Result=success`、
+  残存SUMO/runner 0を確認した。
+- 数値の正本はUbuntuData上の
+  `intersection-accept-lock-sweep-summary-20261129.json`。byte sizeは57,169、
+  SHA-256は
+  `0c9dc255d7c349824caf3465245ef8e5ab94f852a6dfcb899f87386813e9e71d`。
+
+1.0秒対照との差は次の通りだった。
+
+| Accept lock | 形状 | 平均速度差 | 相対差 | 平均停止時間差 | 勝ちseed | 速度差95% bootstrap区間 |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 0.3 s | Eval.3 | +0.1294 m/s | +2.03% | -27.08 s | 3/5 | 0をまたぐ |
+| 0.3 s | Eval.5 | +0.3632 m/s | +5.24% | -99.40 s | 6/10 | [+0.0138, +0.7605] |
+| 0.5 s | Eval.3 | -0.1344 m/s | -2.12% | -9.32 s | 2/5 | 0をまたぐ |
+| 0.7 s | Eval.3 | +0.1378 m/s | +2.17% | -43.54 s | 3/5 | [-0.2048, +0.4804] |
+| 0.7 s | Eval.5 | +0.3196 m/s | +4.61% | -89.18 s | 5/10 | [-0.0107, +0.7227] |
+
+0.3秒と0.7秒は両形状で速度非低下・停止時間非増加を満たし、0.5秒はEval.3の
+速度低下により不適格だった。事前規則の最悪形状相対速度差では0.7秒が最大だったため、
+独立検証へ進める候補を0.7秒とした。
+
+## 結論
+
+Accept後の再判断周期は、交差点で提案方式が山下方式に安定して勝てない理由の一部を
+説明する候補になった。1.0秒固定より0.7秒の方が両形状で点推定は改善した一方、
+両形状とも95%区間は0をまたぐ。したがって本結果は候補選定用development evidenceに
+限り、性能改善や山下方式への優越性はまだ主張しない。
+
+次は、これらの選定に使っていないEval.3/5 seed 33–42、600秒の固定入力で、
+Accept lock 0.7秒、1.0秒対照、山下TIVtepを各形状10 seedずつ比較する。

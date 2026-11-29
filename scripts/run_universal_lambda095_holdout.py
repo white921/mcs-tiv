@@ -21,14 +21,44 @@ from types import SimpleNamespace
 EXPECTED_PYTHON = (3, 15, 1)
 EXPECTED_SUMO = "1.28.0"
 LAMBDA = 0.95
+PROFILE = "universal-lambda095-final-holdout"
 SEEDS = tuple(range(23, 33))
 CONDITION_ORDER = ("eval3-500", "eval5-300", "eval7-1000")
 METHOD_ORDER = ("proposal", "yamashita")
+FIXED_INPUT_DIRECTORY = "universal-lambda095-holdout"
+OUTPUT_PREFIX = "universal-lambda095-holdout"
 CONDITION_SPECS = {
     "eval3-500": {"case": "eval3", "flows": (500, 500, 500)},
     "eval5-300": {"case": "eval5", "flows": (300, 300, 300, 300)},
     "eval7-1000": {"case": "eval7", "flows": (1000, 1000)},
 }
+
+
+def configure_profile(profile: str) -> None:
+    """Select one preregistered formal queue without changing legacy defaults."""
+    global PROFILE, SEEDS, CONDITION_ORDER, METHOD_ORDER
+    global FIXED_INPUT_DIRECTORY, OUTPUT_PREFIX
+    if profile == "universal-lambda095-final-holdout":
+        PROFILE = profile
+        SEEDS = tuple(range(23, 33))
+        CONDITION_ORDER = ("eval3-500", "eval5-300", "eval7-1000")
+        METHOD_ORDER = ("proposal", "yamashita")
+        FIXED_INPUT_DIRECTORY = "universal-lambda095-holdout"
+        OUTPUT_PREFIX = "universal-lambda095-holdout"
+        return
+    if profile == "intersection-accept-lock-validation":
+        PROFILE = profile
+        SEEDS = tuple(range(33, 43))
+        CONDITION_ORDER = ("eval3-500", "eval5-300")
+        METHOD_ORDER = (
+            "candidate-accept-0p7",
+            "baseline-accept-1p0",
+            "yamashita",
+        )
+        FIXED_INPUT_DIRECTORY = "intersection-accept-lock-validation"
+        OUTPUT_PREFIX = "intersection-accept-lock-validation"
+        return
+    raise ValueError(f"unknown profile: {profile}")
 
 
 def write_json(path: Path, value) -> None:
@@ -108,7 +138,8 @@ def available_capacity(machine_slots: int, external_count: int, managed_count: i
     return max(0, machine_slots - external_count - managed_count)
 
 
-def build_ordered_tasks(seeds=SEEDS):
+def build_ordered_tasks(seeds=None):
+    seeds = SEEDS if seeds is None else seeds
     return [
         (condition, method, seed)
         for condition in CONDITION_ORDER
@@ -119,14 +150,14 @@ def build_ordered_tasks(seeds=SEEDS):
 
 def fixed_input_template(condition: str) -> str:
     return (
-        "fixed_inputs/thesis/universal-lambda095-holdout/"
+        f"fixed_inputs/thesis/{FIXED_INPUT_DIRECTORY}/"
         f"{condition}/seed-{{seed}}.jsonl"
     )
 
 
 def output_name(condition: str, method: str, date_tag: str) -> str:
     return (
-        f"universal-lambda095-holdout-{condition}-{method}-"
+        f"{OUTPUT_PREFIX}-{condition}-{method}-"
         f"seeds{SEEDS[0]}-{SEEDS[-1]}-600s-{date_tag}"
     )
 
@@ -140,13 +171,21 @@ def method_args(
     run_git_metadata,
 ):
     spec = CONDITION_SPECS[condition]
-    proposal = method == "proposal"
+    proposal = method != "yamashita"
+    candidate = method == "candidate-accept-0p7"
+    heading_fallback = (
+        PROFILE == "intersection-accept-lock-validation" and proposal
+    )
     return SimpleNamespace(
         output=output,
         sumo_home=args.sumo_home,
         decision_method="tivtep",
         deceleration_active=proposal,
         deceleration_convex_lambda=LAMBDA,
+        deceleration_decision_lock_seconds=1.0,
+        deceleration_decision_lock_accept_seconds=(0.7 if candidate else 1.0),
+        deceleration_decision_lock_reject_seconds=1.0,
+        deceleration_lane_metadata_heading_fallback=heading_fallback,
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,
@@ -182,9 +221,7 @@ def resume_git_metadata(root: Path, runner):
     unexpected = [
         line
         for line in status
-        if not line.startswith(
-            "?? results/runs/universal-lambda095-holdout-"
-        )
+        if not line.startswith(f"?? results/runs/{OUTPUT_PREFIX}-")
     ]
     if unexpected:
         raise RuntimeError(f"unexpected resume worktree changes: {unexpected[:10]}")
@@ -223,19 +260,34 @@ def context_manifest(args, context, started_at):
         "experiment_id": context["args"].output.name,
         "status": "running",
         "classification": "formal",
+        "profile": PROFILE,
         "started_at": started_at.isoformat(),
         "started_epoch": started_at.timestamp(),
         "directory": str(context["args"].output),
         "condition": condition,
         "case": spec["case"],
         "flows_vph": list(spec["flows"]),
+        "method_variant": method,
         "method": (
             "normalized-deceleration-propagation"
-            if method == "proposal"
+            if method != "yamashita"
             else "yamashita-tivtep"
         ),
         "requested_decision_method": "tivtep",
-        "deceleration_convex_lambda": LAMBDA if method == "proposal" else None,
+        "deceleration_convex_lambda": LAMBDA if method != "yamashita" else None,
+        "deceleration_decision_lock_s": 1.0 if method != "yamashita" else None,
+        "deceleration_decision_lock_accept_s": (
+            0.7 if method == "candidate-accept-0p7"
+            else 1.0 if method != "yamashita"
+            else None
+        ),
+        "deceleration_decision_lock_reject_s": (
+            1.0 if method != "yamashita" else None
+        ),
+        "lane_metadata_heading_fallback": (
+            PROFILE == "intersection-accept-lock-validation"
+            and method != "yamashita"
+        ),
         "tasks": [{"case": spec["case"], "seed": seed} for seed in SEEDS],
         "duration_s": 600.0,
         "bus_share": 0.25,
@@ -336,6 +388,7 @@ def validate_preflight(args, root: Path, runner, contexts):
     scheduler_hash = file_sha256(Path(__file__).resolve())
     runner_hash = file_sha256(root / "scripts" / "run_thesis_batch.py")
     return {
+        "profile": PROFILE,
         "source_commit": metadata["commit"],
         "python_version": version_text,
         "sumo_version": EXPECTED_SUMO,
@@ -355,12 +408,21 @@ def main() -> int:
     parser.add_argument("--sumo-home", type=Path, required=True)
     parser.add_argument("--python", type=Path, required=True)
     parser.add_argument("--date-tag", required=True)
+    parser.add_argument(
+        "--profile",
+        choices=(
+            "universal-lambda095-final-holdout",
+            "intersection-accept-lock-validation",
+        ),
+        default="universal-lambda095-final-holdout",
+    )
     parser.add_argument("--slots", type=int, default=15)
     parser.add_argument("--allow-existing-sumo", type=int, default=0)
     parser.add_argument("--allowed-external-fragment")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--preflight-only", action="store_true")
     args = parser.parse_args()
+    configure_profile(args.profile)
     if args.slots != 15:
         parser.error("this formal scheduler requires exactly 15 slots")
     if not 0 <= args.allow_existing_sumo < args.slots:
@@ -438,6 +500,7 @@ def main() -> int:
                 {
                     "status": "preflight-passed",
                     "classification": "formal",
+                    "profile": PROFILE,
                     "lambda": LAMBDA,
                     "conditions": list(CONDITION_ORDER),
                     "methods": list(METHOD_ORDER),
@@ -656,6 +719,7 @@ def main() -> int:
         "orchestration_started",
         source_commit=preflight["source_commit"],
         classification="formal",
+        profile=PROFILE,
         lambda_value=LAMBDA,
         resume=args.resume,
         completed_tasks_before_start=len(completed_tasks),

@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import json
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 
@@ -13,6 +14,12 @@ SPEC.loader.exec_module(QUEUE)
 
 
 class UniversalLambda095HoldoutQueueTests(unittest.TestCase):
+    def setUp(self):
+        QUEUE.configure_profile("universal-lambda095-final-holdout")
+
+    def tearDown(self):
+        QUEUE.configure_profile("universal-lambda095-final-holdout")
+
     def test_queue_has_sixty_tasks_in_condition_method_seed_order(self):
         tasks = QUEUE.build_ordered_tasks()
         self.assertEqual(len(tasks), 60)
@@ -126,6 +133,48 @@ class UniversalLambda095HoldoutQueueTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "cannot be retried"):
                 QUEUE.load_completed_reports(output, "eval3")
+
+    def test_intersection_validation_profile_has_sixty_ordered_tasks(self):
+        QUEUE.configure_profile("intersection-accept-lock-validation")
+        tasks = QUEUE.build_ordered_tasks()
+        self.assertEqual(len(tasks), 60)
+        self.assertEqual(
+            tasks[:15],
+            [
+                *(("eval3-500", "candidate-accept-0p7", seed)
+                  for seed in range(33, 43)),
+                *(("eval3-500", "baseline-accept-1p0", seed)
+                  for seed in range(33, 38)),
+            ],
+        )
+        self.assertEqual(
+            QUEUE.fixed_input_template("eval3-500"),
+            "fixed_inputs/thesis/intersection-accept-lock-validation/"
+            "eval3-500/seed-{seed}.jsonl",
+        )
+
+    def test_intersection_validation_method_arguments_fix_lock_roles(self):
+        QUEUE.configure_profile("intersection-accept-lock-validation")
+        common = SimpleNamespace(
+            sumo_home=Path("/sumo"), python=Path("/python"),
+        )
+        candidate = QUEUE.method_args(
+            common, None, Path("/candidate"), "eval3-500",
+            "candidate-accept-0p7", {"commit": "a" * 40, "dirty": False},
+        )
+        baseline = QUEUE.method_args(
+            common, None, Path("/baseline"), "eval3-500",
+            "baseline-accept-1p0", {"commit": "a" * 40, "dirty": False},
+        )
+        yamashita = QUEUE.method_args(
+            common, None, Path("/yamashita"), "eval3-500",
+            "yamashita", {"commit": "a" * 40, "dirty": False},
+        )
+        self.assertEqual(candidate.deceleration_decision_lock_accept_seconds, 0.7)
+        self.assertEqual(baseline.deceleration_decision_lock_accept_seconds, 1.0)
+        self.assertTrue(candidate.deceleration_lane_metadata_heading_fallback)
+        self.assertTrue(baseline.deceleration_lane_metadata_heading_fallback)
+        self.assertFalse(yamashita.deceleration_active)
 
 
 if __name__ == "__main__":
