@@ -1,7 +1,7 @@
 # 交差点Accept後判断ロック0.7秒の独立検証
 
 - 台帳ID: `2026-11-29-intersection-accept-lock-independent-validation`
-- 状態: `planned`
+- 状態: `running`
 - 分類: `formal independent validation`
 
 ## 目的
@@ -57,9 +57,10 @@ Eval.3/5固定入力でも1.0秒対照を悪化させず、山下方式との差
 - input generator: `scripts/generate_intersection_accept_lock_validation_inputs.py`。
 - finalizer: `scripts/finalize_intersection_accept_lock_validation.py`。
 - source branch: `codex/intersection-heading-diagnostic`。
-- source commit: 起動前のclean commitを記録する（未確定）。
-- unit: `mcs-intersection-accept-lock-validation-20261129.service`（予定）。
-- raw output: sgnlabのUbuntuData上に作る専用clean worktreeの`results/runs/`（予定）。
+- source commit: `76bfc3d78f40a93c69bf272873b74cb6d3215a25`。
+- unit: `mcs-intersection-accept-lock-validation-20261129.service`。
+- raw output: sgnlabのUbuntuData上のclean detached worktree
+  `mcs-tiv-intersection-accept-lock-validation-control/results/runs/`。
 - 正式raw artifactは外部保存先が決まるまでUbuntuDataに保持し、storageを`pending`とする。
 - smokeは正式run成功後に削除する一時artifactとし、正式結果の代わりに使わない。
 
@@ -69,3 +70,21 @@ Eval.3/5固定入力でも1.0秒対照を悪化させず、山下方式との差
 - 0.7秒はdevelopment sweepを見て選んだ値であり、本実験はその再現性検証である。
 - 本実験で改善しなくても、後続車影響項そのものの無効性までは意味しない。交差点特有の
   複数方向・複数競合点とAccept済み経路更新の結合を切り分ける必要が残る。
+
+## 2026-11-29 起動
+
+- Python 3.15.1で新規固定入力20本を生成し、同版で再生成一致を確認した。Gitへ固定した
+  source commitは`76bfc3d78f40a93c69bf272873b74cb6d3215a25`。
+- sgnlab上のclean detached worktreeで16件の対象テスト、実験台帳監査、formal preflightが
+  成功した。preflightはPython 3.15.1、SUMO 1.28.0、既存SUMO 0、60 task、15 slot、
+  20固定入力hash、source cleanを確認した。
+- 正式投入前の10秒smoke 6 runは全て正常終了し、物理衝突0。各形状で3方式の固定入力hashが
+  一致し、候補Accept 0.7秒、対照Accept 1.0秒、Reject 1.0秒、heading fallback、山下方式の
+  設定readbackも一致した。smoke rawはUbuntuData上の
+  `intersection-accept-lock-validation-smoke-20261129/`に正式成功まで一時保持する。
+- 09:54 JSTにuser systemd unitで起動した。invocation IDは
+  `c26334eca22c477ebab14f80545abdfe`。起動readbackはunit `active/running`、
+  experiment manifest 6、run manifest 15、SUMO 15/15だった。
+- 初期15 slotは事前順序どおり、Eval.3候補10 runとEval.3対照5 run。全15 manifestで
+  source、開始時clean、600秒、`lambda=0.95`、Accept/Reject lock、heading fallbackが一致した。
+- 失敗runは自動再実行しない。失敗時は新規投入を停止し、証拠を保持して判断を待つ。
