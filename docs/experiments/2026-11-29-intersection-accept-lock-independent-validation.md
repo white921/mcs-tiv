@@ -149,3 +149,8 @@ sender/participant/path消失でrelease」という境界を参考にできる�
 - 初期15 slotは事前順序どおり、Eval.3候補10 runとEval.3対照5 run。全15 manifestで
   source、開始時clean、600秒、`lambda=0.95`、Accept/Reject lock、heading fallbackが一致した。
 - 失敗runは自動再実行しない。失敗時は新規投入を停止し、証拠を保持して判断を待つ。
+- 完了後処理の取りこぼしを避けるため、専用user systemd unit
+  `mcs-intersection-accept-lock-validation-finalize-20261129.service`を10:12 JSTに起動した。
+  invocation IDは`ab7641b6ba2f40beb9dcac66f68c1dc0`。主unitが停止するまで待機し、
+  6 context completed、60 run exit 0、source unchanged、残存SUMO 0を満たす場合だけ
+  finalizerを実行する。gate不成立またはfinalizer失敗時は自動再実行しない。
