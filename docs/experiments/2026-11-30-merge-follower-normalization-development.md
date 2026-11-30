@@ -1,7 +1,7 @@
 # 合流シナリオ専用・後続車影響正規化development
 
 - 台帳ID: `2026-11-30-merge-follower-normalization-development`
-- 状態: `planned`（初回起動はincomplete、再利用付き再実行を準備中）
+- 状態: `running`（初回起動はincomplete、再利用付きv2を実行中）
 - 分類: `diagnostic`（方式選定用development screening）
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -89,7 +89,7 @@ lambdaを追加探索する。この調整に使用したseed 33–42は独立�
 | 共通条件 | `T_pred=10 s`、`N_max=40`、現行MCM・交渉・予測器 |
 | 並列 | machine-wide最大15 SUMO、`candidate -> seed`順の共有queue |
 | 分類 | 既存10 run + 新規20 runのdiagnostic development |
-| 実行ソース | histogram実装後のclean commit（起動時に追記） |
+| 実行ソース | `9467383ce714125e054d4f1a3aa073ef3f57f567`（clean） |
 | 出力 | UbuntuData上の専用worktree、外部artifact保存先はpending |
 
 ## 既存結果の再利用
@@ -108,6 +108,12 @@ lambdaを追加探索する。この調整に使用したseed 33–42は独立�
 平均型だけを同じseedと固定入力で追加する。新規runでは巨大な
 `prediction-events.jsonl`を無効にし、全判断の`n` histogram、compact metrics、
 物理衝突、最大500件の判断詳細だけを残す。
+
+v2の60秒smokeは平方根型・平均型とも`exit_code=0`、`source_unchanged=true`、
+物理衝突0だった。各32評価の全件がhistogramに入り、詳細recordも32件、
+`prediction-events.jsonl`は生成されなかった。正式v2成功までrawを次に保持する。
+
+`/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-smoke-artifacts/20261130-merge-follower-normalization-histogram`
 
 各方式のseed 33、30秒smokeを正式出力とは別に実行し、3方式すべてが成功した場合だけ
 600秒batchへ進む。smokeは正式batch成功後に削除し、rawをcommitしない。
@@ -140,7 +146,12 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 - 初回停止unit: `mcs-merge-follower-normalization-development-20261130.service`
 - 初回停止invocation ID: `5f6bac1c533e432aa4633ef9c7525049`
 - 初回起動日時: 2026-11-30 14:52 JST
-- 再実行unit、invocation ID、出力は起動時に追記する。
+- v2 systemd unit: `mcs-merge-follower-normalization-v2-20261130.service`
+- v2 invocation ID: `2e6c5f2bf79f4546934ac10915bfadb1`
+- v2起動日時: 2026-11-30 15:32 JST
+- v2出力:
+  - `results/runs/merge-follower-normalization-sqrt-l0466321-development-v2-20261130`
+  - `results/runs/merge-follower-normalization-mean-l0408560-development-v2-20261130`
 - `maximum-followers`を既定値とし、既存実験の挙動を変更しない。
 - 選択方式、実際の除数、後続車数、lambdaを判断記録とmanifestへ保存する。
 - 実行ソースcommit、Ubuntu unit、invocation ID、出力場所は起動時に追記する。
@@ -161,4 +172,5 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 その後、正規化凸結合式は導入時から各項・結合marginとも`[-1, 1]`であり、`[0, 1]`は
 lambdaの定義域だったことを再確認した。ユーザー確認により符号付き`[-1, 1]`を維持する。
 この初回未完了出力は再利用せず、既存成功runの再利用と新規20 runで比較をやり直す。
+v2の20 runは現在実行中であり、性能値と採否は完了監査後に追記する。
 
