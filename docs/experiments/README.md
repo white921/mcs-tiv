@@ -48,7 +48,7 @@
 
 | 状態 | 開始日 | 実験 | 記録 |
 | --- | --- | --- | --- |
-| running | 2026-11-30 | 合流シナリオ専用・後続車影響正規化development | [記録](2026-11-30-merge-follower-normalization-development.md) |
+| incomplete | 2026-11-30 | 合流シナリオ専用・後続車影響正規化development | [記録](2026-11-30-merge-follower-normalization-development.md) |
 | planned | 2026-11-22 | 正規化凸結合式 lambda 0.525・Eval.3/5 600秒正式比較 | [記録](2026-11-22-normalized-convex-lambda0525-eval35-600s-formal.md) |
 | completed | 2026-11-21 | 正規化凸結合式 lambda 0.525・交通量比600秒比較 | [記録](2026-11-21-normalized-convex-lambda0525-flow-sweep-600s-development.md) |
 | completed | 2026-11-19 | 正規化凸結合式 lambda 0.50–0.70細密600秒スイープ | [記録](2026-11-19-normalized-convex-lambda-fine-sweep-600s-development.md) |

@@ -1,7 +1,7 @@
 # 合流シナリオ専用・後続車影響正規化development
 
 - 台帳ID: `2026-11-30-merge-follower-normalization-development`
-- 状態: `running`
+- 状態: `incomplete`
 - 分類: `diagnostic`（方式選定用development screening）
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -119,5 +119,17 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 
 ## 結果
 
-実行中。数値、完全性、制約、結論はbatch終了後にmanifestとmetricsから記録する。
+2026-11-30、起動後に要求する正規化区間の認識差が判明したため停止した。ユーザーが
+要求する各項の区間はlambda適用前の`[0, 1]`だが、実行ソースの`I_i`、`Z_follow`、
+`Z_time`、結合marginは符号付き`[-1, 1]`である。絶対値上限は保証されていたものの、
+負値を許すため要求とは一致しない。
+
+停止時点で、現行方式10 runと平方根方式5 runが起動済み、平均方式は未起動だった。
+完走runは0、`simulation_finished` eventは0。unit停止後のSUMO残留は0。性能比較には
+使用しない。未完了rawはpushせず、次に保持する。
+
+`/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-incomplete-artifacts/20261130-merge-follower-normalization-signed-range`
+
+`[0, 1]`化を符号付き値の単なるアフィン変換として行い閾値も0.5へ移すのか、Acceptと
+Rejectの非負コストを別々に定義して判断式自体を変えるのかを決めるまで再実行しない。
 
