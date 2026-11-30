@@ -64,6 +64,7 @@ FOLLOWER_NORMALIZATION = _follower_normalization_from_environment()
 MAXIMUM_FOLLOWERS = 40
 
 COUNTS = Counter()
+FOLLOWER_COUNT_HISTOGRAM = Counter()
 RECORDS = []
 # A desired MCM is normally regenerated every second.  Keep an active
 # proposal decision for that one planning interval so the 0.1 s SUMO loop does
@@ -475,6 +476,7 @@ def _record_evaluation(receiver, desired, alternative, now, conflict_region, mod
     else:
         COUNTS[mode + "_evaluations"] += 1
         COUNTS["follower_profiles"] += result["follower_count"]
+        FOLLOWER_COUNT_HISTOGRAM[result["follower_count"]] += 1
         if mode == "active":
             chosen_profiles = accept_profiles if result["decision"] == "accept" else reject_profiles
             actor_ids = [str(desired.vehID), str(receiver.id)]
@@ -556,6 +558,10 @@ def _write_audit():
                 "prediction_horizon_s": HORIZON,
                 "maximum_followers": MAXIMUM_FOLLOWERS,
                 "counts": dict(COUNTS),
+                "follower_count_histogram": {
+                    str(count): FOLLOWER_COUNT_HISTOGRAM[count]
+                    for count in sorted(FOLLOWER_COUNT_HISTOGRAM)
+                },
                 "records": RECORDS,
             }), stream, indent=2,
                       allow_nan=False)

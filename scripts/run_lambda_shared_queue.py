@@ -88,6 +88,7 @@ def base_args(args, runner, output, lambda_value, follower_normalization):
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,
         diagnostic_traces=False,
+        prediction_event_trace=False,
         checkpoint_interval=0.0,
         python=str(args.python),
         duration=args.duration,
@@ -140,6 +141,7 @@ def candidate_manifest(args, context, started_at):
             "orchestration_log": "orchestration.jsonl",
         },
         "diagnostic_traces": False,
+        "prediction_event_trace": False,
         "checkpoint_interval_s": 0.0,
         "git": method_args.run_git_metadata,
     }

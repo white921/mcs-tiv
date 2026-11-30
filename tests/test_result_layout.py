@@ -20,6 +20,7 @@ class ResultLayoutTests(unittest.TestCase):
             "deceleration_active": True,
             "deceleration_convex_lambda": RUNNER.DEFAULT_CONVEX_LAMBDA,
             "deceleration_follower_normalization": "maximum-followers",
+            "prediction_event_trace": False,
             "agreement_lease_seconds": 0.0,
             "merge_negotiation_lead_seconds": 0.0,
             "two_stage_merge_negotiation": False,
@@ -107,6 +108,7 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(
             manifest["excluded_follower_roles"],
             ["request_vehicle", "receiver_vehicle"])
+        self.assertIn("full-run histogram", manifest["follower_count_audit"])
 
     def test_manifest_records_alternative_follower_normalization(self):
         manifest = RUNNER.deceleration_prediction_manifest(self.args(
@@ -116,6 +118,11 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(manifest["follower_normalization"], "sqrt-followers")
         self.assertIn("sqrt(n*N_max)", manifest["z_follow"])
         self.assertFalse(manifest["legacy_threshold_equivalent"])
+
+    def test_compact_batch_can_disable_prediction_event_trace(self):
+        args = self.args(prediction_event_trace=False)
+
+        self.assertFalse(args.prediction_event_trace)
 
 
 if __name__ == "__main__":

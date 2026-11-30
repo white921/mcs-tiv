@@ -258,6 +258,9 @@ def deceleration_prediction_manifest(args):
         "follower_weight": args.deceleration_convex_lambda,
         "follower_scope": (
             "detected followers excluding request and receiver vehicles"),
+        "follower_count_audit": (
+            "full-run histogram in deceleration-audit.json; "
+            "per-decision records capped at 500"),
         "excluded_follower_roles": ["request_vehicle", "receiver_vehicle"],
         "score_bounds": [-1.0, 1.0],
     }
@@ -412,8 +415,10 @@ def run_task(task, args):
                MCS_TIV_AUDIT=str(destination / "tiv-audit.json"),
                MCS_EVALUATION_AUDIT=str(destination / "evaluation-metrics.json"),
                MCS_PHYSICAL_COLLISION_AUDIT=str(
-                   destination / "physical-collisions.jsonl"),
-               MCS_PREDICTION_EVENT_AUDIT=str(destination / "prediction-events.jsonl"))
+                   destination / "physical-collisions.jsonl"))
+    if getattr(args, "prediction_event_trace", True):
+        env["MCS_PREDICTION_EVENT_AUDIT"] = str(
+            destination / "prediction-events.jsonl")
     if args.diagnostic_traces:
         env.update(
             MCS_NEGOTIATION_AUDIT=str(destination / "negotiations.jsonl"),
@@ -515,6 +520,8 @@ def run_task(task, args):
         "deceleration_prediction": deceleration_prediction_manifest(args),
         "diagnostic_traces_requested": args.diagnostic_traces,
         "diagnostic_traces_enabled": bool(args.diagnostic_traces),
+        "prediction_event_trace_enabled": bool(
+            getattr(args, "prediction_event_trace", True)),
         "vehicle_state_trace_enabled": bool(args.diagnostic_traces and supports_replay_checkpoint),
         "conflict_trace_enabled": bool(args.diagnostic_traces and supports_replay_checkpoint),
         "negotiation_trace_enabled": bool(args.diagnostic_traces),
@@ -647,6 +654,11 @@ def main():
     parser.add_argument("--diagnostic-traces", action=argparse.BooleanOptionalAction,
                         default=True,
                         help="write replay/FCD/negotiation diagnostics (default: enabled)")
+    parser.add_argument(
+        "--prediction-event-trace", action=argparse.BooleanOptionalAction,
+        default=True,
+        help=("write per-decision prediction trajectories (default: enabled; "
+              "disable for compact performance batches"))
     parser.add_argument("--checkpoint-interval", type=float, default=60.0,
                         help="Eval.3/5/7 paired SUMO/MCS checkpoint interval (default: 60 s)")
     parser.add_argument("--resume-checkpoint", type=Path,

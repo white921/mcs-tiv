@@ -1,6 +1,10 @@
+import json
 import math
+import os
 import sys
+import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -587,12 +591,52 @@ class DecelerationLossTests(unittest.TestCase):
         planned = path("b", "planned", [8, 8, 8])
         alternative = path("b", "alter", [8, 8, 8])
         receiver = NS(id="b", plannedPath=planned, receivedPaths=[sender])
-        prediction.configure("active")
-        self.assertTrue(prediction.active_decision(
-            receiver, desired, alternative, 0.0, self.region()))
+        with patch.object(prediction, "FOLLOWER_COUNT_HISTOGRAM", Counter()):
+            prediction.configure("active")
+            self.assertTrue(prediction.active_decision(
+                receiver, desired, alternative, 0.0, self.region()))
+            self.assertEqual(prediction.FOLLOWER_COUNT_HISTOGRAM, {0: 1})
         prediction.configure("off")
         self.assertIsNone(prediction.active_decision(
             receiver, desired, alternative, 0.0, self.region()))
+
+    def test_audit_writes_full_follower_count_histogram(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "deceleration-audit.json"
+            with (patch.dict(
+                    os.environ,
+                    {"MCS_DECELERATION_AUDIT": str(destination)}),
+                  patch.object(
+                      prediction, "FOLLOWER_COUNT_HISTOGRAM",
+                      Counter({0: 2, 17: 3, 40: 1}))):
+                prediction._write_audit()
+
+            audit = json.loads(destination.read_text())
+
+        self.assertEqual(
+            audit["follower_count_histogram"],
+            {"0": 2, "17": 3, "40": 1})
+
+    def test_histogram_covers_evaluations_beyond_record_cap(self):
+        receiver = NS(id="receiver")
+        desired = NS(vehID="sender", pathID="desired")
+        alternative = NS(pathID="alternative")
+        result = {"decision": "accept", "follower_count": 17}
+        with (patch.object(prediction, "COUNTS", Counter()),
+              patch.object(prediction, "FOLLOWER_COUNT_HISTOGRAM", Counter()),
+              patch.object(prediction, "RECORDS", []),
+              patch.object(
+                  prediction, "_evaluate_detail",
+                  return_value=(result, {}, {}))):
+            prediction.configure("shadow")
+            for index in range(503):
+                prediction._record_evaluation(
+                    receiver, desired, alternative, float(index), {}, "shadow")
+
+            self.assertEqual(len(prediction.RECORDS), 500)
+            self.assertEqual(prediction.FOLLOWER_COUNT_HISTOGRAM, {17: 503})
+            self.assertEqual(prediction.COUNTS["shadow_evaluations"], 503)
+        prediction.configure("off")
 
     def test_active_decision_locks_only_the_same_desired_path_for_one_second(self):
         def path(veh, kind, name, speeds):

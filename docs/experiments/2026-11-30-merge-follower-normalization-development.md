@@ -1,7 +1,7 @@
 # 合流シナリオ専用・後続車影響正規化development
 
 - 台帳ID: `2026-11-30-merge-follower-normalization-development`
-- 状態: `incomplete`
+- 状態: `planned`（初回起動はincomplete、再利用付き再実行を準備中）
 - 分類: `diagnostic`（方式選定用development screening）
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -31,16 +31,23 @@ Z_follow = sum(I_i) / N_max
 探索すると、同じ判定境界を持つ重複候補が生じる。
 
 合流の`N_max=40`は、200 m通信範囲に対し、車長5 mと最小車間5 mから1車線20台、
-同方向2車線で最大40台とした幾何上限である。後述の保存判断sampleでも後続車数の最大は
-37だったため、本developmentでは`N_max=40`を物理上限として固定する。交差点形状では
+同方向2車線で最大40台とした幾何上限である。既存の全期間eventでも後続車数の最大は
+39だったため、本developmentでは`N_max=40`を物理上限として固定する。交差点形状では
 別の道路構造に基づく`N_max`を後続実験で定義し、本記録には混ぜない。
 
 ## 事前診断
 
 最終共通lambda holdoutのEval.7提案、seed 23–32から、各run先頭500件まで保存された
-`deceleration-audit.json`を再集計した。評価済み4,942判断の後続車数は中央値17、
-75%点20、95%点26、99%点34、最大37、平均17.390だった。これは時系列先頭側に偏る
-capped sampleであり、交通性能や全判断の分布を代表するとはみなさない。
+`deceleration-audit.json`を再集計した。評価済み4,942判断の後続車数は中央値17だったが、
+これは時系列先頭側に偏るcapped sampleだった。
+
+再利用予定の現行式`lambda=0.525`、seed 33–42の既存`prediction-events.jsonl.gz`を
+全件stream集計すると、10秒horizonを完了した28,268 eventの後続車数は中央値25、
+平均23.771、10%点18、25%点22、75%点26、95%点30、99%点34、最大39だった。
+先頭500件の中央値17は混雑形成前へ明確に偏っていた。prediction eventはhorizon完了分に
+限られるため全評価判断そのものではないが、lambda初期合わせには17より25を採用する。
+新規runでは全評価判断の後続車数を`deceleration-audit.json`内の小さなhistogramとして
+集計し、詳細判断は従来どおり先頭500件に制限する。
 
 同じ保存状態を再スコアすると、現行`lambda=0.525`は2,405/4,942件をAcceptした。
 平方根型`lambda=0.40`は30件、1台平均型`lambda=0.30`は53件で現行判断と異なった。
@@ -55,12 +62,19 @@ capped sampleであり、交通性能や全判断の分布を代表するとは�
 | tag | `Z_follow` | lambda | 選定理由 |
 | --- | --- | ---: | --- |
 | `maximum-l0525` | `sum(I_i)/40` | 0.525 | 合流developmentの既存名目候補 |
-| `sqrt-l042` | `sum(I_i)/sqrt(n*40)`、`n=0`は0 | 0.42 | 後続車数への線形依存を弱める |
-| `mean-l032` | `sum(I_i)/n`、`n=0`は0 | 0.32 | 後続車数に依存しない1台平均の強いアブレーション |
+| `sqrt-l0466321` | `sum(I_i)/sqrt(n*40)`、`n=0`は0 | 0.4663214829 | 後続車数への線形依存を弱める |
+| `mean-l0408560` | `sum(I_i)/n`、`n=0`は0 | 0.4085603113 | 後続車数に依存しない1台平均の強いアブレーション |
 
-後二候補のlambdaは、保存sampleの中央値`n=17`で現行候補と実効係数が概ね一致する値である。
-厳密値は平方根型0.418788、平均型0.319606であり、実験値は解釈しやすい2桁へ丸めた。
-この調整自体が既存holdout閲覧後のdevelopmentであるため、同sampleを独立評価には使わない。
+後二候補のlambdaは、既存の全期間eventで得た中央値`n_ref=25`において、現行候補との
+実効係数を一致させた初期値である。
+
+```text
+lambda / ((1-lambda) D)
+D = 40, sqrt(25*40), 25
+```
+
+lambda自体を最適化した値ではない。まず式の後続車数依存を比較し、採用候補についてのみ
+lambdaを追加探索する。この調整に使用したseed 33–42は独立評価には再利用しない。
 
 ## 実行条件
 
@@ -74,9 +88,26 @@ capped sampleであり、交通性能や全判断の分布を代表するとは�
 | 固定入力 | `fixed_inputs/thesis/eval7-flow-sweep/requesting-1000-accepting-1000/seed-{seed}.jsonl` |
 | 共通条件 | `T_pred=10 s`、`N_max=40`、現行MCM・交渉・予測器 |
 | 並列 | machine-wide最大15 SUMO、`candidate -> seed`順の共有queue |
-| 分類 | 30 runすべてdiagnostic development |
-| 実行ソース | `b93809dbb0bd122c5900a931a8e2e1793863c379`（clean） |
+| 分類 | 既存10 run + 新規20 runのdiagnostic development |
+| 実行ソース | histogram実装後のclean commit（起動時に追記） |
 | 出力 | UbuntuData上の専用worktree、外部artifact保存先はpending |
+
+## 既存結果の再利用
+
+現行式`sum(I_i)/40, lambda=0.525`は再実行しない。次の既存10 runを比較対象に使う。
+
+- branch: `origin/codex/normalized-convex-lambda0525-600s-20261119`
+- directory: `results/runs/normalized-convex-lambda0525-eval7-r1000-a1000-seeds33-42-600s-20261119`
+- source commit: `e0f36fc461a37e179bf831121ef01b982c5121db`
+- Python 3.15.1、SUMO 1.28.0、600秒、seed 33–42、1000/1000、Bus 25% fixed
+- 10/10で`exit_code=0`、`source_unchanged=true`、物理衝突0
+- seed別固定入力SHA-256は現行worktreeの同じ10ファイルと一致
+
+旧sourceから新sourceまでの`func/`差分は、正規化方式selectorとその記録の追加だけであり、
+`maximum-followers`の計算経路は旧式と同一である。したがって現行式を再実行せず、平方根型・
+平均型だけを同じseedと固定入力で追加する。新規runでは巨大な
+`prediction-events.jsonl`を無効にし、全判断の`n` histogram、compact metrics、
+物理衝突、最大500件の判断詳細だけを残す。
 
 各方式のseed 33、30秒smokeを正式出力とは別に実行し、3方式すべてが成功した場合だけ
 600秒batchへ進む。smokeは正式batch成功後に削除し、rawをcommitしない。
@@ -106,13 +137,10 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 - branch: `codex/merge-follower-normalization-development`
 - worktree: `/Users/shige/Documents/重野研/卒論研究/mcs-tiv-merge-follower-normalization`
 - Ubuntu worktree: `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-merge-follower-normalization`
-- systemd unit: `mcs-merge-follower-normalization-development-20261130.service`
-- invocation ID: `5f6bac1c533e432aa4633ef9c7525049`
-- 起動日時: 2026-11-30 14:52 JST
-- 出力:
-  - `results/runs/merge-follower-normalization-maximum-l0525-development-20261130`
-  - `results/runs/merge-follower-normalization-sqrt-l042-development-20261130`
-  - `results/runs/merge-follower-normalization-mean-l032-development-20261130`
+- 初回停止unit: `mcs-merge-follower-normalization-development-20261130.service`
+- 初回停止invocation ID: `5f6bac1c533e432aa4633ef9c7525049`
+- 初回起動日時: 2026-11-30 14:52 JST
+- 再実行unit、invocation ID、出力は起動時に追記する。
 - `maximum-followers`を既定値とし、既存実験の挙動を変更しない。
 - 選択方式、実際の除数、後続車数、lambdaを判断記録とmanifestへ保存する。
 - 実行ソースcommit、Ubuntu unit、invocation ID、出力場所は起動時に追記する。
@@ -130,6 +158,7 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 
 `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-incomplete-artifacts/20261130-merge-follower-normalization-signed-range`
 
-`[0, 1]`化を符号付き値の単なるアフィン変換として行い閾値も0.5へ移すのか、Acceptと
-Rejectの非負コストを別々に定義して判断式自体を変えるのかを決めるまで再実行しない。
+その後、正規化凸結合式は導入時から各項・結合marginとも`[-1, 1]`であり、`[0, 1]`は
+lambdaの定義域だったことを再確認した。ユーザー確認により符号付き`[-1, 1]`を維持する。
+この初回未完了出力は再利用せず、既存成功runの再利用と新規20 runで比較をやり直す。
 
