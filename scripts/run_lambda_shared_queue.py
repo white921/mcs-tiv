@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Run ordered lambda candidates through one machine-wide shared slot queue.
+"""Run ordered decision-policy candidates through one shared slot queue.
 
-The queue is lambda-major and then seed-major. It can start a fresh sweep or
-join an already-running first lambda batch. In the latter case, the active runs
-in that external batch occupy slots, and each completed external or managed run
-immediately releases one slot for the next queued task.
+The queue is candidate-major and then seed-major. A candidate specifies both
+lambda and the follower-effect normalization. It can start a fresh sweep or
+join an already-running first batch. In the latter case, the active runs occupy
+slots, and each completed external or managed run releases one slot.
 """
 
 import argparse
@@ -76,13 +76,14 @@ def external_state(output):
     return manifest.get("status"), active
 
 
-def base_args(args, runner, output, lambda_value):
+def base_args(args, runner, output, lambda_value, follower_normalization):
     return SimpleNamespace(
         output=output,
         sumo_home=args.sumo_home,
         decision_method="documented",
         deceleration_active=True,
         deceleration_convex_lambda=lambda_value,
+        deceleration_follower_normalization=follower_normalization,
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,
@@ -113,6 +114,8 @@ def candidate_manifest(args, context, started_at):
         "method": "normalized-deceleration-propagation",
         "requested_decision_method": "documented",
         "deceleration_convex_lambda": context["lambda"],
+        "deceleration_follower_normalization": context[
+            "follower_normalization"],
         "agreement_lease_seconds": 0.0,
         "merge_negotiation_lead_seconds": 0.0,
         "two_stage_merge_negotiation": False,
@@ -126,7 +129,7 @@ def candidate_manifest(args, context, started_at):
         "stop_time_s": None,
         "workers": args.slots,
         "scheduler": {
-            "type": "lambda-ordered-work-conserving-shared-queue",
+            "type": "policy-ordered-work-conserving-shared-queue",
             "slots": args.slots,
             "candidate_order": [item[0] for item in args.candidate],
             "seed_order": list(args.seeds),
@@ -219,9 +222,11 @@ def main():
     parser.add_argument(
         "--candidate",
         action="append",
-        nargs=4,
-        metavar=("TAG", "LAMBDA", "ROOT", "RUN_NAME"),
+        nargs="+",
+        metavar="CANDIDATE_FIELD",
         required=True,
+        help=("TAG LAMBDA ROOT RUN_NAME, or TAG LAMBDA "
+              "FOLLOWER_NORMALIZATION ROOT RUN_NAME"),
     )
     parser.add_argument("--external-output", type=Path)
     parser.add_argument("--external-unit")
@@ -249,35 +254,50 @@ def main():
 
     parsed_candidates = []
     seen_tags = set()
-    previous_lambda = None
-    for tag, lambda_text, root_text, run_name in args.candidate:
+    for candidate in args.candidate:
+        if len(candidate) == 4:
+            tag, lambda_text, root_text, run_name = candidate
+            follower_normalization = "maximum-followers"
+        elif len(candidate) == 5:
+            (tag, lambda_text, follower_normalization,
+             root_text, run_name) = candidate
+        else:
+            parser.error(
+                "--candidate requires TAG LAMBDA "
+                "[FOLLOWER_NORMALIZATION] ROOT RUN_NAME")
         lambda_value = float(lambda_text)
         if tag in seen_tags:
             parser.error(f"duplicate candidate tag: {tag}")
         if not 0 <= lambda_value <= 1:
             parser.error(f"lambda must be in [0,1]: {lambda_value}")
-        if previous_lambda is not None and lambda_value <= previous_lambda:
-            parser.error("candidates must be strictly increasing by lambda")
         root = Path(root_text).resolve()
         if not root.is_dir():
             parser.error(f"candidate root does not exist: {root}")
-        parsed_candidates.append((tag, lambda_value, root, run_name))
+        if follower_normalization not in (
+                "maximum-followers", "sqrt-followers", "mean-followers"):
+            parser.error(
+                "follower normalization must be maximum-followers, "
+                "sqrt-followers, or mean-followers")
+        parsed_candidates.append((
+            tag, lambda_value, follower_normalization, root, run_name))
         seen_tags.add(tag)
-        previous_lambda = lambda_value
 
     if args.external_output is not None:
         args.external_output = args.external_output.resolve()
     contexts = {}
     outputs = []
-    for tag, lambda_value, root, run_name in parsed_candidates:
+    for (tag, lambda_value, follower_normalization,
+         root, run_name) in parsed_candidates:
         output = root / "results" / "runs" / run_name
         if output.exists():
             parser.error(f"output already exists: {output}")
         runner = load_runner(root, tag)
-        method_args = base_args(args, runner, output, lambda_value)
+        method_args = base_args(
+            args, runner, output, lambda_value, follower_normalization)
         contexts[tag] = {
             "tag": tag,
             "lambda": lambda_value,
+            "follower_normalization": follower_normalization,
             "root": root,
             "runner": runner,
             "args": method_args,
@@ -303,6 +323,7 @@ def main():
                 "time": started_at.isoformat(),
                 "event": "experiment_started",
                 "lambda": context["lambda"],
+                "follower_normalization": context["follower_normalization"],
                 "tasks": len(args.seeds),
                 "shared_slots": args.slots,
             },
@@ -323,7 +344,7 @@ def main():
 
     queue = [
         (tag, seed)
-        for tag, _lambda, _root, _run_name in parsed_candidates
+        for tag, _lambda, _normalization, _root, _run_name in parsed_candidates
         for seed in args.seeds
     ]
     monitor_state = {"max_sumo": preflight["existing_sumo_processes"], "violation": None}
@@ -336,6 +357,7 @@ def main():
             "simulation_started",
             tag=tag,
             lambda_value=context["lambda"],
+            follower_normalization=context["follower_normalization"],
             seed=seed,
             queue_index=queue_index,
         )
@@ -349,6 +371,7 @@ def main():
             "simulation_finished",
             tag=tag,
             lambda_value=context["lambda"],
+            follower_normalization=context["follower_normalization"],
             seed=seed,
             queue_index=queue_index,
             exit_code=report.get("exit_code"),
@@ -404,7 +427,13 @@ def main():
             },
         )
         context["finalized"] = True
-        emit("candidate_finished", tag=tag, lambda_value=context["lambda"], status=status)
+        emit(
+            "candidate_finished",
+            tag=tag,
+            lambda_value=context["lambda"],
+            follower_normalization=context["follower_normalization"],
+            status=status,
+        )
 
     emit(
         "orchestration_started",
@@ -478,6 +507,8 @@ def main():
                     "slot_filled",
                     tag=tag,
                     lambda_value=contexts[tag]["lambda"],
+                    follower_normalization=contexts[tag][
+                        "follower_normalization"],
                     seed=seed,
                     queue_index=next_index,
                     external_active=external_active,

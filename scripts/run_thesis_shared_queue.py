@@ -91,6 +91,7 @@ def base_method_args(args, runner, output, method):
         decision_method=("utf" if method == "utf" else "tivtep"),
         deceleration_active=(method == "integrated"),
         deceleration_convex_lambda=runner.DEFAULT_CONVEX_LAMBDA,
+        deceleration_follower_normalization="maximum-followers",
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,

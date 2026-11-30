@@ -147,6 +147,7 @@ def method_args(
         decision_method="tivtep",
         deceleration_active=proposal,
         deceleration_convex_lambda=LAMBDA,
+        deceleration_follower_normalization="maximum-followers",
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,

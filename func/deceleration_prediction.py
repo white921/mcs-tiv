@@ -18,6 +18,7 @@ from collections import Counter
 
 from deceleration_loss import (
     DEFAULT_CONVEX_LAMBDA,
+    FOLLOWER_NORMALIZATIONS,
     SpeedProfile,
     normalized_convex_decision,
 )
@@ -46,7 +47,18 @@ def _convex_lambda_from_environment():
     return value
 
 
+def _follower_normalization_from_environment():
+    value = os.environ.get(
+        "MCS_DECELERATION_FOLLOWER_NORMALIZATION", "maximum-followers")
+    if value not in FOLLOWER_NORMALIZATIONS:
+        raise ValueError(
+            "MCS_DECELERATION_FOLLOWER_NORMALIZATION must be one of "
+            + ", ".join(FOLLOWER_NORMALIZATIONS))
+    return value
+
+
 CONVEX_LAMBDA = _convex_lambda_from_environment()
+FOLLOWER_NORMALIZATION = _follower_normalization_from_environment()
 # 200 m communication range / (5 m vehicle + 5 m minimum gap) = 20
 # followers per lane; the lane-closure model has two same-direction lanes.
 MAXIMUM_FOLLOWERS = 40
@@ -386,7 +398,8 @@ def _evaluate_detail(receiver, desired, alternative, now, conflict_region):
             receiver_planned, conflict_region, now),
         convex_lambda=CONVEX_LAMBDA,
         horizon_s=HORIZON,
-        maximum_followers=MAXIMUM_FOLLOWERS)
+        maximum_followers=MAXIMUM_FOLLOWERS,
+        follower_normalization=FOLLOWER_NORMALIZATION)
     terminal_speed_details = {
         vehicle_id: {
             "reference_terminal_mps": reference[vehicle_id].speeds[-1],
@@ -539,6 +552,7 @@ def _write_audit():
             json.dump(evaluation_metrics.json_safe({
                 "mode": MODE,
                 "convex_lambda": CONVEX_LAMBDA,
+                "follower_normalization": FOLLOWER_NORMALIZATION,
                 "prediction_horizon_s": HORIZON,
                 "maximum_followers": MAXIMUM_FOLLOWERS,
                 "counts": dict(COUNTS),

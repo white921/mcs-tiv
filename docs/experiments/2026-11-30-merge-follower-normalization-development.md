@@ -1,0 +1,107 @@
+# 合流シナリオ専用・後続車影響正規化development
+
+- 台帳ID: `2026-11-30-merge-follower-normalization-development`
+- 状態: `planned`
+- 分類: `diagnostic`（方式選定用development screening）
+- 対象: Eval.7合流、合流側1000／本線側1000 veh/h
+
+## 目的
+
+3形状で同一の判断式とlambdaを使う制約を外し、合流シナリオの交通性能に合わせて
+後続車影響の集約方法を選定する。MCM、Accept/Reject交渉、到着時刻項、10秒予測、
+後続車の反実仮想予測は共通のまま維持し、`Z_follow`の正規化だけを比較する。
+
+既存の合流developmentでは、`N_max=40`の現行式において`lambda=0.525`が
+1000/1000 veh/h・seed 33–42の全車平均速度で名目1位だった。交通量300、500、700、
+1000、1200 veh/hの5条件でも、`lambda=0.525`は共通lambda候補`0.95`より全車・
+合流側速度と停止時間が良好だった。ただし`0.525`と`0.60`の一般的な優劣、および
+未試行式の性能は未確認である。
+
+## N_maxとlambdaの扱い
+
+現行式は次式である。
+
+```text
+M = (1-lambda) Z_time + lambda Z_follow
+Z_follow = sum(I_i) / N_max
+```
+
+`T_pred`と`N_max`が固定なら、判定境界に効く実効係数は
+`lambda / ((1-lambda) N_max)`である。したがってlambdaと`N_max`を同時に性能合わせで
+探索すると、同じ判定境界を持つ重複候補が生じる。
+
+合流の`N_max=40`は、200 m通信範囲に対し、車長5 mと最小車間5 mから1車線20台、
+同方向2車線で最大40台とした幾何上限である。後述の保存判断sampleでも後続車数の最大は
+37だったため、本developmentでは`N_max=40`を物理上限として固定する。交差点形状では
+別の道路構造に基づく`N_max`を後続実験で定義し、本記録には混ぜない。
+
+## 事前診断
+
+最終共通lambda holdoutのEval.7提案、seed 23–32から、各run先頭500件まで保存された
+`deceleration-audit.json`を再集計した。評価済み4,942判断の後続車数は中央値17、
+75%点20、95%点26、99%点34、最大37、平均17.390だった。これは時系列先頭側に偏る
+capped sampleであり、交通性能や全判断の分布を代表するとはみなさない。
+
+同じ保存状態を再スコアすると、現行`lambda=0.525`は2,405/4,942件をAcceptした。
+平方根型`lambda=0.40`は30件、1台平均型`lambda=0.30`は53件で現行判断と異なった。
+再スコアは判断変更後の交通状態を更新しないため、候補が異なる判断を生じる確認だけに使い、
+性能の良否はSUMO実行で評価する。
+
+## 比較候補
+
+各`I_i`は従来どおり、AcceptとRejectの10秒速度差積分を許容速度と予測時間で正規化した
+符号付き後続車影響とする。`n`はその判断で評価できた後続車数である。
+
+| tag | `Z_follow` | lambda | 選定理由 |
+| --- | --- | ---: | --- |
+| `maximum-l0525` | `sum(I_i)/40` | 0.525 | 合流developmentの既存名目候補 |
+| `sqrt-l042` | `sum(I_i)/sqrt(n*40)`、`n=0`は0 | 0.42 | 後続車数への線形依存を弱める |
+| `mean-l032` | `sum(I_i)/n`、`n=0`は0 | 0.32 | 後続車数に依存しない1台平均の強いアブレーション |
+
+後二候補のlambdaは、保存sampleの中央値`n=17`で現行候補と実効係数が概ね一致する値である。
+厳密値は平方根型0.418788、平均型0.319606であり、実験値は解釈しやすい2桁へ丸めた。
+この調整自体が既存holdout閲覧後のdevelopmentであるため、同sampleを独立評価には使わない。
+
+## 実行条件
+
+| 項目 | 条件 |
+| --- | --- |
+| ケース | Eval.7 |
+| 交通量 | 合流側1000／本線側1000 veh/h |
+| seed | 33–42（方式選定に使用済みのdevelopment seed） |
+| 時間 | 600 s |
+| Bus比率 | 25% fixed |
+| 固定入力 | `fixed_inputs/thesis/eval7-flow-sweep/requesting-1000-accepting-1000/seed-{seed}.jsonl` |
+| 共通条件 | `T_pred=10 s`、`N_max=40`、現行MCM・交渉・予測器 |
+| 並列 | machine-wide最大15 SUMO、`candidate -> seed`順の共有queue |
+| 分類 | 30 runすべてdiagnostic development |
+| 実行ソース | 実装検証後のclean commit（起動時に記録） |
+| 出力 | UbuntuData上の専用worktree、外部artifact保存先はpending |
+
+各方式のseed 33、30秒smokeを正式出力とは別に実行し、3方式すべてが成功した場合だけ
+600秒batchへ進む。smokeは正式batch成功後に削除し、rawをcommitしない。
+
+## 採否基準
+
+1. 全runの終了コード、source unchanged、固定入力hash、Python/SUMO版、600秒到達、
+   必須artifact、物理衝突を先に監査する。
+2. 全車平均速度を主指標とし、合流側・本線側速度、停止、急減速、流出台数、未挿入、
+   残留、Accept率、最悪seedを併記する。
+3. 現行候補との差を同一seedで計算し、平均だけでなくseed別方向とbootstrap区間を示す。
+4. 物理衝突が発生した候補、または本線側改善と引き換えに合流側・全体を明確に悪化させる
+   候補は採用しない。
+5. 名目候補が得られても本batchは方式選定用であり、新しい未使用seedによる独立holdoutを
+   通るまでは一般的優越性を主張しない。
+
+## 実装と再現情報
+
+- branch: `codex/merge-follower-normalization-development`
+- worktree: `/Users/shige/Documents/重野研/卒論研究/mcs-tiv-merge-follower-normalization`
+- `maximum-followers`を既定値とし、既存実験の挙動を変更しない。
+- 選択方式、実際の除数、後続車数、lambdaを判断記録とmanifestへ保存する。
+- 実行ソースcommit、Ubuntu unit、invocation ID、出力場所は起動時に追記する。
+
+## 結果
+
+未実行。数値、完全性、制約、結論はbatch終了後にmanifestとmetricsから記録する。
+

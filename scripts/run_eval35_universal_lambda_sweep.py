@@ -144,6 +144,7 @@ def method_args(args, runner, output: Path, condition: str, value: float):
         decision_method="tivtep",
         deceleration_active=True,
         deceleration_convex_lambda=value,
+        deceleration_follower_normalization="maximum-followers",
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,

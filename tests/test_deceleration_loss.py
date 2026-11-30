@@ -130,6 +130,47 @@ class DecelerationLossTests(unittest.TestCase):
         self.assertAlmostEqual(maximum["time_weight"], 1 / 3)
         self.assertAlmostEqual(maximum["follower_weight"], 2 / 3)
 
+    def test_follower_normalization_modes_keep_known_bounds(self):
+        times = tuple(index / 10 for index in range(101))
+
+        def profiles(speed):
+            return {
+                str(index): loss.SpeedProfile(
+                    str(index), times, (speed,) * 101)
+                for index in range(10)
+            }
+
+        allowed = {str(index): 10.0 for index in range(10)}
+        expected = {
+            "maximum-followers": 10 / 40,
+            "sqrt-followers": 10 / math.sqrt(10 * 40),
+            "mean-followers": 1.0,
+        }
+        for mode, z_follow in expected.items():
+            with self.subTest(mode=mode):
+                result = loss.normalized_convex_decision(
+                    profiles(0.0), profiles(10.0), allowed,
+                    request_arrival_s=0.0,
+                    receiver_arrival_s=0.0,
+                    convex_lambda=0.5,
+                    follower_normalization=mode,
+                )
+                self.assertAlmostEqual(result["z_follow"], z_follow)
+                self.assertEqual(result["follower_normalization"], mode)
+                self.assertEqual(result["follower_count"], 10)
+
+    def test_empty_follower_set_is_neutral_for_all_normalizations(self):
+        for mode in loss.FOLLOWER_NORMALIZATIONS:
+            with self.subTest(mode=mode):
+                result = loss.normalized_convex_decision(
+                    {}, {}, {}, request_arrival_s=2.0,
+                    receiver_arrival_s=3.0,
+                    follower_normalization=mode,
+                )
+                self.assertEqual(result["z_follow"], 0.0)
+                self.assertEqual(result["follower_count"], 0)
+                self.assertGreater(result["follower_normalization_divisor"], 0)
+
     def test_default_lambda_preserves_old_raw_a_plus_2b_threshold(self):
         times = tuple(index / 10 for index in range(101))
         accept = loss.SpeedProfile("v", times, (5.0,) * 101)
@@ -159,6 +200,11 @@ class DecelerationLossTests(unittest.TestCase):
                 {"v": profile}, {"v": profile}, {"v": 10.0},
                 request_arrival_s=1.0, receiver_arrival_s=2.0,
                 convex_lambda=2.0)
+        with self.assertRaisesRegex(ValueError, "follower normalization"):
+            loss.normalized_convex_decision(
+                {"v": profile}, {"v": profile}, {"v": 10.0},
+                request_arrival_s=1.0, receiver_arrival_s=2.0,
+                follower_normalization="unknown")
         too_many = {
             str(index): loss.SpeedProfile(
                 str(index), times, (10.0,) * 101)
@@ -518,7 +564,9 @@ class DecelerationLossTests(unittest.TestCase):
             id="b", plannedPath=path("b", "planned", 10, [8, 8, 8]),
             receivedPaths=[path("a", "planned", 20, [8, 8, 8])])
 
-        with patch.object(prediction, "CONVEX_LAMBDA", 0.25):
+        with (patch.object(prediction, "CONVEX_LAMBDA", 0.25),
+              patch.object(
+                  prediction, "FOLLOWER_NORMALIZATION", "sqrt-followers")):
             result = prediction.evaluate(
                 receiver, path("a", "desired", 20, [10, 10, 10]),
                 path("b", "alter", 10, [6, 6, 6]), 0.0,
@@ -526,6 +574,7 @@ class DecelerationLossTests(unittest.TestCase):
 
         self.assertEqual(result["convex_lambda"], 0.25)
         self.assertEqual(result["time_weight"], 0.75)
+        self.assertEqual(result["follower_normalization"], "sqrt-followers")
 
     def test_active_decision_is_available_only_in_active_mode(self):
         def path(veh, kind, speeds):

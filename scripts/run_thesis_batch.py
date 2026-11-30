@@ -32,7 +32,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "func"))
-from deceleration_loss import DEFAULT_CONVEX_LAMBDA  # noqa: E402
+from deceleration_loss import (  # noqa: E402
+    DEFAULT_CONVEX_LAMBDA,
+    FOLLOWER_NORMALIZATIONS,
+)
 from fixed_vehicle_inputs import load_fixed_vehicle_input  # noqa: E402
 
 SPEED = re.compile(r"^all_speed\s*:\s*(\S+)\s*$", re.MULTILINE)
@@ -49,6 +52,7 @@ CONTROLLED_MCS_ENV = {
     "MCS_DECELERATION_AUDIT",
     "MCS_DECELERATION_MODE",
     "MCS_DECELERATION_CONVEX_LAMBDA",
+    "MCS_DECELERATION_FOLLOWER_NORMALIZATION",
     # Retired proposal switches are also scrubbed so old shell state cannot
     # silently describe or influence a new normalized-formula run.
     "MCS_DECELERATION_LOSS_LAMBDA",
@@ -221,6 +225,11 @@ def deceleration_prediction_manifest(args):
     """Return the complete active-proposal condition recorded per run."""
     if not args.deceleration_active:
         return None
+    normalizations = {
+        "maximum-followers": "sum(I_i)/N_max",
+        "sqrt-followers": "sum(I_i)/sqrt(n*N_max), or 0 when n=0",
+        "mean-followers": "sum(I_i)/n, or 0 when n=0",
+    }
     return {
         "horizon_s": 10.0,
         "maximum_followers": 40,
@@ -233,15 +242,18 @@ def deceleration_prediction_manifest(args):
         "decision_formula": (
             "M=(1-lambda)*Z_time+lambda*Z_follow; accept iff M<=0"),
         "z_time": "(t_request-t_receiver)/10s",
-        "z_follow": "sum(I_i)/40",
+        "z_follow": normalizations[args.deceleration_follower_normalization],
+        "follower_normalization": args.deceleration_follower_normalization,
         "follower_effect": (
             "I_i=integral_0^10s((v_reject-v_accept)/v_allowed_i)dt/10s"),
         "convex_lambda": args.deceleration_convex_lambda,
         "default_convex_lambda": DEFAULT_CONVEX_LAMBDA,
         "legacy_raw_threshold_formula": "A+2B",
-        "legacy_threshold_equivalent": math.isclose(
-            args.deceleration_convex_lambda, DEFAULT_CONVEX_LAMBDA,
-            abs_tol=1e-12),
+        "legacy_threshold_equivalent": (
+            args.deceleration_follower_normalization == "maximum-followers"
+            and math.isclose(
+                args.deceleration_convex_lambda, DEFAULT_CONVEX_LAMBDA,
+                abs_tol=1e-12)),
         "time_weight": 1 - args.deceleration_convex_lambda,
         "follower_weight": args.deceleration_convex_lambda,
         "follower_scope": (
@@ -390,6 +402,8 @@ def run_task(task, args):
                MCS_DECELERATION_CONVEX_LAMBDA=str(
                    args.deceleration_convex_lambda
                    if args.deceleration_active else DEFAULT_CONVEX_LAMBDA),
+               MCS_DECELERATION_FOLLOWER_NORMALIZATION=(
+                   args.deceleration_follower_normalization),
                MCS_AGREEMENT_LEASE_S=str(args.agreement_lease_seconds),
                MCS_MERGE_NEGOTIATION_LEAD_S=str(
                    args.merge_negotiation_lead_seconds),
@@ -616,6 +630,12 @@ def main():
         help=("convex weight on normalized follower impact in [0,1]; "
               "default 80/81 preserves the former raw A+2B threshold"))
     parser.add_argument(
+        "--deceleration-follower-normalization",
+        choices=FOLLOWER_NORMALIZATIONS,
+        default="maximum-followers",
+        help=("normalization for the signed follower-effect sum; "
+              "default maximum-followers preserves the existing formula"))
+    parser.add_argument(
         "--agreement-lease-seconds", type=float, default=0.0,
         help="reuse a feasible Accept for the same sender/conflict region; 0 disables it")
     parser.add_argument(
@@ -758,6 +778,9 @@ def main():
         "requested_decision_method": args.decision_method,
         "deceleration_convex_lambda": (
             args.deceleration_convex_lambda
+            if args.deceleration_active else None),
+        "deceleration_follower_normalization": (
+            args.deceleration_follower_normalization
             if args.deceleration_active else None),
         "agreement_lease_seconds": args.agreement_lease_seconds,
         "merge_negotiation_lead_seconds": (

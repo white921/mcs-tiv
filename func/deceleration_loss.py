@@ -15,6 +15,11 @@ from typing import Iterable, Mapping, Sequence
 # normalized convex score exactly (A + 2B) / 810. It therefore preserves the
 # zero threshold of the former raw-term coefficient ratio 1:2.
 DEFAULT_CONVEX_LAMBDA = 80 / 81
+FOLLOWER_NORMALIZATIONS = (
+    "maximum-followers",
+    "sqrt-followers",
+    "mean-followers",
+)
 
 
 @dataclass(frozen=True)
@@ -302,11 +307,14 @@ def normalized_convex_decision(
     convex_lambda: float = DEFAULT_CONVEX_LAMBDA,
     horizon_s: float = 10.0,
     maximum_followers: int = 40,
+    follower_normalization: str = "maximum-followers",
 ) -> dict:
     """Combine normalized arrival priority and total follower impact.
 
     ``Z_time = (t_request - t_receiver) / T_pred`` and
-    ``Z_follow = sum(I_i) / N_max``. The final score is the convex combination
+    ``Z_follow`` is the signed follower-effect sum divided by either ``N_max``,
+    ``sqrt(n * N_max)``, or ``n``.  Every mode remains in ``[-1, 1]`` when
+    ``n <= N_max``.  The final score is the convex combination
     ``M = (1-lambda) Z_time + lambda Z_follow`` and ``M <= 0`` accepts.
     """
     vehicle_ids = set(accept)
@@ -319,6 +327,10 @@ def normalized_convex_decision(
         raise ValueError("maximum followers must be positive")
     if len(vehicle_ids) > maximum_followers:
         raise ValueError("follower count exceeds the geometric maximum")
+    if follower_normalization not in FOLLOWER_NORMALIZATIONS:
+        raise ValueError(
+            "follower normalization must be one of "
+            + ", ".join(FOLLOWER_NORMALIZATIONS))
     horizon_s = float(horizon_s)
     convex_lambda = float(convex_lambda)
     request_arrival_s = float(request_arrival_s)
@@ -342,7 +354,16 @@ def normalized_convex_decision(
         for vehicle_id in sorted(vehicle_ids)
     }
     z_time = (request_arrival_s - receiver_arrival_s) / horizon_s
-    z_follow = sum(effects.values()) / maximum_followers
+    follower_count = len(effects)
+    if follower_normalization == "maximum-followers":
+        follower_divisor = float(maximum_followers)
+    elif follower_normalization == "sqrt-followers":
+        follower_divisor = (
+            math.sqrt(follower_count * maximum_followers)
+            if follower_count else 1.0)
+    else:
+        follower_divisor = float(follower_count or 1)
+    z_follow = sum(effects.values()) / follower_divisor
     score = (1.0 - convex_lambda) * z_time + convex_lambda * z_follow
     if not all(-1.0 - 1e-9 <= value <= 1.0 + 1e-9
                for value in (z_time, z_follow, score)):
@@ -354,7 +375,10 @@ def normalized_convex_decision(
         "z_time": max(-1.0, min(1.0, z_time)),
         "follower_effects": effects,
         "follower_effect_sum": sum(effects.values()),
+        "follower_count": follower_count,
         "maximum_followers": maximum_followers,
+        "follower_normalization": follower_normalization,
+        "follower_normalization_divisor": follower_divisor,
         "z_follow": max(-1.0, min(1.0, z_follow)),
         "convex_lambda": convex_lambda,
         "time_weight": 1.0 - convex_lambda,

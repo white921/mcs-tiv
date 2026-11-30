@@ -19,6 +19,7 @@ class ResultLayoutTests(unittest.TestCase):
             "run_name": None,
             "deceleration_active": True,
             "deceleration_convex_lambda": RUNNER.DEFAULT_CONVEX_LAMBDA,
+            "deceleration_follower_normalization": "maximum-followers",
             "agreement_lease_seconds": 0.0,
             "merge_negotiation_lead_seconds": 0.0,
             "two_stage_merge_negotiation": False,
@@ -63,6 +64,7 @@ class ResultLayoutTests(unittest.TestCase):
             "MCS_PRIORITY_HOLD_MODE": "conditional",
             "MCS_DECELERATION_MODE": "active",
             "MCS_DECELERATION_CONVEX_LAMBDA": "0.25",
+            "MCS_DECELERATION_FOLLOWER_NORMALIZATION": "mean-followers",
             "MCS_DECELERATION_TIME_HALF_LIFE_S": "99",
             "MCS_DECELERATION_LOSS_LAMBDA": "99",
             "MCS_REJECTION_WAIT_CAP_S": "99",
@@ -94,6 +96,9 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertIn("accept iff M<=0", manifest["decision_formula"])
         self.assertEqual(manifest["maximum_followers"], 40)
         self.assertEqual(
+            manifest["follower_normalization"], "maximum-followers")
+        self.assertEqual(manifest["z_follow"], "sum(I_i)/N_max")
+        self.assertEqual(
             manifest["maximum_followers_basis"]["same_direction_lanes"], 2)
         self.assertEqual(manifest["score_bounds"], [-1.0, 1.0])
         self.assertEqual(
@@ -102,6 +107,15 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(
             manifest["excluded_follower_roles"],
             ["request_vehicle", "receiver_vehicle"])
+
+    def test_manifest_records_alternative_follower_normalization(self):
+        manifest = RUNNER.deceleration_prediction_manifest(self.args(
+            deceleration_convex_lambda=0.42,
+            deceleration_follower_normalization="sqrt-followers"))
+
+        self.assertEqual(manifest["follower_normalization"], "sqrt-followers")
+        self.assertIn("sqrt(n*N_max)", manifest["z_follow"])
+        self.assertFalse(manifest["legacy_threshold_equivalent"])
 
 
 if __name__ == "__main__":
