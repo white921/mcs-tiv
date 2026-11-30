@@ -1,7 +1,7 @@
 # 合流シナリオ専用・後続車影響正規化development
 
 - 台帳ID: `2026-11-30-merge-follower-normalization-development`
-- 状態: `planned`
+- 状態: `running`
 - 分類: `diagnostic`（方式選定用development screening）
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -75,11 +75,19 @@ capped sampleであり、交通性能や全判断の分布を代表するとは�
 | 共通条件 | `T_pred=10 s`、`N_max=40`、現行MCM・交渉・予測器 |
 | 並列 | machine-wide最大15 SUMO、`candidate -> seed`順の共有queue |
 | 分類 | 30 runすべてdiagnostic development |
-| 実行ソース | 実装検証後のclean commit（起動時に記録） |
+| 実行ソース | `b93809dbb0bd122c5900a931a8e2e1793863c379`（clean） |
 | 出力 | UbuntuData上の専用worktree、外部artifact保存先はpending |
 
 各方式のseed 33、30秒smokeを正式出力とは別に実行し、3方式すべてが成功した場合だけ
 600秒batchへ進む。smokeは正式batch成功後に削除し、rawをcommitしない。
+
+smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-256
+`351b1de9041108a743a1d48dbb77f0a362b0909adadc6c257ad646380657972c`、
+物理衝突0だった。manifestと`deceleration-audit.json`には指定した方式とlambdaが
+記録された。30秒以内には交渉判断が発生しなかったため、smokeの交通性能値は方式比較に
+使用しない。rawは正式batch完了まで次に退避している。
+
+`/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-smoke-artifacts/20261130-merge-follower-normalization`
 
 ## 採否基準
 
@@ -97,11 +105,19 @@ capped sampleであり、交通性能や全判断の分布を代表するとは�
 
 - branch: `codex/merge-follower-normalization-development`
 - worktree: `/Users/shige/Documents/重野研/卒論研究/mcs-tiv-merge-follower-normalization`
+- Ubuntu worktree: `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-merge-follower-normalization`
+- systemd unit: `mcs-merge-follower-normalization-development-20261130.service`
+- invocation ID: `5f6bac1c533e432aa4633ef9c7525049`
+- 起動日時: 2026-11-30 14:52 JST
+- 出力:
+  - `results/runs/merge-follower-normalization-maximum-l0525-development-20261130`
+  - `results/runs/merge-follower-normalization-sqrt-l042-development-20261130`
+  - `results/runs/merge-follower-normalization-mean-l032-development-20261130`
 - `maximum-followers`を既定値とし、既存実験の挙動を変更しない。
 - 選択方式、実際の除数、後続車数、lambdaを判断記録とmanifestへ保存する。
 - 実行ソースcommit、Ubuntu unit、invocation ID、出力場所は起動時に追記する。
 
 ## 結果
 
-未実行。数値、完全性、制約、結論はbatch終了後にmanifestとmetricsから記録する。
+実行中。数値、完全性、制約、結論はbatch終了後にmanifestとmetricsから記録する。
 
