@@ -2,7 +2,7 @@
 
 - 台帳ID: `2026-11-30-agreement-follower-ablation-development`
 - 状態: `planned`
-- 待機条件: 先行20 runの正常終了後に自動開始
+- 待機条件: 先行20 runがすべて投入済みになった後、空きslotへ追加
 - 分類: `diagnostic`
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -38,13 +38,15 @@ minGap、許容速度を使う。
 | 後続車影響正規化 | `sqrt-followers` |
 | lambda | `0.4663214828907273` |
 | 並列上限 | machine-wide 15 SUMO |
-| 実行ソース | `ae8a053ce41d036f0eec43190557388772cf8f59` (clean) |
+| 実行ソース | `c91edf9226d4e8e7e53b30479fbbe011be4914b9` (clean) |
 | 実行環境 | Python 3.15.1、SUMO 1.28.0 |
 
 - Ubuntu worktree: `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-agreement-follower-model`
-- 待機unit: `mcs-agreement-follower-ablation-queued-20261130.service`
-- invocation ID: `dc9bac5af19e47b8b0d9fbaaae62ef91`
-- queue登録時刻: 2026-11-30 18:52 JST
+- 取消済み初回unit: `mcs-agreement-follower-ablation-queued-20261130.service`
+- 取消済みinvocation ID: `dc9bac5af19e47b8b0d9fbaaae62ef91`
+- 共有queue unit: `mcs-agreement-follower-ablation-shared-queue-20261130.service`
+- invocation ID: `b841c361741e454b84c3f4b521e0f9c5`
+- 共有queue登録時刻: 2026-11-30 20:59 JST
 
 `sqrt-followers`は過去の合流developmentで本線側の負担をmeanより抑えた次候補である。
 先行20 runの結果を見て本実験の条件を事後変更しないため、queue登録時に固定する。
@@ -52,17 +54,19 @@ minGap、許容速度を使う。
 
 ## queueと安全条件
 
-先行unit `mcs-merge-follower-normalization-v2-20261130.service`がactiveの間は待機する。
-停止後に次のすべてを満たさなければ新規runを開始しない。
+先行unit `mcs-merge-follower-normalization-v2-20261130.service`が持つ20 runの
+`slot_filled`が20件になるまで待機する。その時点で先行queueに未投入分はなく、
+後続queueが先行runを追い越すことはない。
 
-1. 先行unitの`Result=success`、`ExecMainStatus=0`。
-2. sqrt・meanの両manifestが`completed`、それぞれ10/10成功。
-3. 実行worktreeが指定commitでclean。
-4. 残留SUMOが0。
-5. 4条件のsmokeがすべて成功。
+1. 先行20 runの全タスクが投入済み。
+2. sqrt・meanの両manifestが`running`または`completed`。
+3. 両出力のactive manifest数と機械全体のSUMO数が一致し、合計15本未満。
+4. 実行worktreeが指定commitでclean。
+5. 空きslotで1本ずつ実行する4条件のsmokeがすべて成功。
 
 queueは条件A→B→C→D、各条件内はseed 33→42の順で投入する。
-15 slotを共有し、いずれかのrun失敗またはsource変更を検出した場合は未投入分を中止する。
+15 slotを先行出力と共有し、先行runの完了で空いたslotへ順次投入する。
+先行または新規runの失敗、source変更、15 SUMO超過を検出した場合は未投入分を中止する。
 
 ## 出力予定
 
@@ -85,5 +89,7 @@ smoke rawは正式batch成功まで次に保持し、成功後に削除する。
 
 ## 結果
 
-未実行。2026-11-30 18:52 JSTに待機unitを登録した。登録直後は先行unitがactive、
-SUMO 15本、本実験の出力ディレクトリ未作成であり、新規runは開始していない。
+未実行。2026-11-30 18:52 JSTに登録した初回unitは、先行20 run全部の完了待ちに
+なっていたため取消した。取消時点で新規runは0、先行SUMOは15本のままである。
+先行20 runの投入順を完全に優先しつつ、完了待ちにしない共有queueに置き換えた。
+20:59 JSTの登録直後は先行19/20タスクが投入済み、SUMO 15本、新規run 0である。
