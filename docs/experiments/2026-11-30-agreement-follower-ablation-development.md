@@ -41,6 +41,11 @@ minGap、許容速度を使う。
 | 実行ソース | `ae8a053ce41d036f0eec43190557388772cf8f59` (clean) |
 | 実行環境 | Python 3.15.1、SUMO 1.28.0 |
 
+- Ubuntu worktree: `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-agreement-follower-model`
+- 待機unit: `mcs-agreement-follower-ablation-queued-20261130.service`
+- invocation ID: `dc9bac5af19e47b8b0d9fbaaae62ef91`
+- queue登録時刻: 2026-11-30 18:52 JST
+
 `sqrt-followers`は過去の合流developmentで本線側の負担をmeanより抑えた次候補である。
 先行20 runの結果を見て本実験の条件を事後変更しないため、queue登録時に固定する。
 このseed集合は方式開発に使用済みであり、結果は一般的優越性の証拠には使わない。
@@ -80,4 +85,5 @@ smoke rawは正式batch成功まで次に保持し、成功後に削除する。
 
 ## 結果
 
-未実行。先行20 runの正常終了後に自動開始するqueueを登録する。
+未実行。2026-11-30 18:52 JSTに待機unitを登録した。登録直後は先行unitがactive、
+SUMO 15本、本実験の出力ディレクトリ未作成であり、新規runは開始していない。
