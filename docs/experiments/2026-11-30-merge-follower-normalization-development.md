@@ -149,6 +149,7 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 - v2 systemd unit: `mcs-merge-follower-normalization-v2-20261130.service`
 - v2 invocation ID: `2e6c5f2bf79f4546934ac10915bfadb1`
 - v2起動日時: 2026-11-30 15:32 JST
+- 監視heartbeat: `mcs-2`（30分間隔で開始、60%以降10分、完了後停止）
 - v2出力:
   - `results/runs/merge-follower-normalization-sqrt-l0466321-development-v2-20261130`
   - `results/runs/merge-follower-normalization-mean-l0408560-development-v2-20261130`
