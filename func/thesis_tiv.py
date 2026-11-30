@@ -32,6 +32,18 @@ AGREEMENT_LEASE_S = _agreement_lease_seconds_from_environment()
 AGREEMENT_LEASE_REGION_TOLERANCE_M = 2.0
 
 
+def _agreement_commit_revalidation_from_environment():
+    value = os.environ.get("MCS_AGREEMENT_COMMIT_REVALIDATION", "0")
+    if value not in ("0", "1"):
+        raise ValueError(
+            "MCS_AGREEMENT_COMMIT_REVALIDATION must be 0 or 1")
+    return value == "1"
+
+
+AGREEMENT_COMMIT_REVALIDATION = (
+    _agreement_commit_revalidation_from_environment())
+
+
 def _merge_negotiation_lead_seconds_from_environment():
     value = float(os.environ.get("MCS_MERGE_NEGOTIATION_LEAD_S", "0"))
     if not math.isfinite(value) or value < 0:
@@ -205,6 +217,16 @@ def _activate_two_stage_merge(vehicle, desired, collision):
         vehicle.receiveAgreeID = [vehicle.id]
         vehicle.isWaitAgree = True
         vehicle.waitPath = desired
+        received_packet = getattr(desired, "tiv_by_receiver", {}).get(
+            str(vehicle.id)) or getattr(
+                desired, "tiv_by_receiver", {}).get(vehicle.id)
+        vehicle._mcs_pending_agreement = {
+            "sender": str(desired.vehID),
+            "desired_path_id": str(desired.pathID),
+            "accepted_at": float(vehicle.simTime),
+            "region": copy.deepcopy((received_packet or {}).get("region")),
+            "prediction_method": "two-stage-activation",
+        }
         outcome = "waiting_for_agreement"
     else:
         vehicle.alter_straight_path.type = "planned"
@@ -367,6 +389,133 @@ def clear_agreement_lease(vehicle, reason):
     COUNTS["agreement_lease_cleared_" + reason] += 1
 
 
+def _clear_pending_agreement(vehicle):
+    vehicle._mcs_pending_agreement = None
+
+
+def _latest_pending_desired(vehicle, pending):
+    """Return the newest MCM for the provisionally accepted desired path."""
+    matching = [
+        path for path in (getattr(vehicle, "receivedPaths", None) or [])
+        if str(getattr(path, "vehID", "")) == pending["sender"]
+        and str(getattr(path, "pathID", "")) == pending["desired_path_id"]
+    ]
+    if not matching:
+        return vehicle.waitPath
+
+    def sent_at(path):
+        times = getattr(path, "t", None) or []
+        try:
+            return float(times[0])
+        except (IndexError, TypeError, ValueError):
+            return -math.inf
+
+    return max(matching, key=sent_at)
+
+
+def cancel_agreement(
+        vehicle, reason, *, mark_judged=False, clear_lease=True,
+        clear_alternative=True):
+    """Clear one provisional Accept without applying its alternative path."""
+    desired = getattr(vehicle, "waitPath", None)
+    if mark_judged and desired is not None:
+        path_id = getattr(desired, "pathID", None)
+        if path_id is not None and path_id not in vehicle.yetJudgedList:
+            vehicle.yetJudgedList.append(path_id)
+    if clear_alternative:
+        vehicle.alter_straight_path = None
+    vehicle.isWaitAgree = False
+    vehicle.waitAgreeID = []
+    vehicle.receiveAgreeID = []
+    vehicle.waitPath = None
+    _clear_pending_agreement(vehicle)
+    if clear_lease:
+        clear_agreement_lease(vehicle, reason)
+    COUNTS["agreement_cancelled_" + reason] += 1
+    diagnostic_trace.record_negotiation(
+        vehicle, desired, "cancelled", accept=False, reason=reason)
+    return "cancelled"
+
+
+def finalize_agreement(vehicle):
+    """Commit a complete agreement, optionally revalidating it first.
+
+    Initial Accept is provisional.  With revalidation enabled, the proposal
+    is evaluated again from the actual state reached after all agreement
+    packets arrive.  Unsupported or newly harmful proposals fail closed and
+    keep the old planned path.
+    """
+    if not vehicle.WithAgreementPhase or not vehicle.isWaitAgree:
+        return "not_waiting"
+    # Preserve the legacy list comparison when the feature is disabled.  The
+    # revalidation condition tolerates duplicate packet delivery because it
+    # reasons about the participant ID set.
+    if AGREEMENT_COMMIT_REVALIDATION:
+        expected = sorted({str(value) for value in vehicle.waitAgreeID})
+        received = sorted({str(value) for value in vehicle.receiveAgreeID})
+    else:
+        expected = sorted(str(value) for value in vehicle.waitAgreeID)
+        received = sorted(str(value) for value in vehicle.receiveAgreeID)
+    if expected != received:
+        return "waiting"
+    desired = vehicle.waitPath
+    if AGREEMENT_COMMIT_REVALIDATION:
+        pending = getattr(vehicle, "_mcs_pending_agreement", None)
+        if (not pending or vehicle.waitPath is None
+                or vehicle.alter_straight_path is None):
+            return cancel_agreement(
+                vehicle, "commit_context_unavailable", mark_judged=True)
+        if (str(vehicle.waitPath.vehID) != pending["sender"]
+                or str(vehicle.waitPath.pathID) != pending["desired_path_id"]):
+            return cancel_agreement(
+                vehicle, "commit_context_changed", mark_judged=True)
+        desired = _latest_pending_desired(vehicle, pending)
+        latest_packet = getattr(desired, "tiv_by_receiver", {}).get(
+            str(vehicle.id)) or getattr(
+                desired, "tiv_by_receiver", {}).get(vehicle.id)
+        latest_region = copy.deepcopy(
+            (latest_packet or {}).get("region") or pending["region"])
+        if latest_region is None:
+            return cancel_agreement(
+                vehicle, "commit_context_unavailable", mark_judged=True)
+        accepted = deceleration_prediction.agreement_commit_decision(
+            vehicle, desired, vehicle.alter_straight_path,
+            float(vehicle.simTime), latest_region)
+        if accepted is not True:
+            reason = (
+                "commit_prediction_rejected" if accepted is False else
+                "commit_prediction_unavailable")
+            return cancel_agreement(vehicle, reason, mark_judged=True)
+        COUNTS["agreement_commit_revalidated"] += 1
+        diagnostic_trace.record_negotiation(
+            vehicle, desired, "commit_revalidated", accept=True,
+            reason="latest_state_accepts",
+            details={
+                "provisional_accepted_at": pending["accepted_at"],
+                "commit_time": float(vehicle.simTime),
+                "agreement_wait_s": (
+                    float(vehicle.simTime) - pending["accepted_at"]),
+            })
+    vehicle.alter_straight_path.type = "planned"
+    vehicle.plannedPath = vehicle.alter_straight_path
+    vehicle.alter_straight_path = None
+    vehicle.status = "yield"
+    vehicle.leader = desired.vehID
+    vehicle.leadPath = desired
+    vehicle.isPathValid = True
+    vehicle.isWaitAgree = False
+    vehicle.waitAgreeID = []
+    vehicle.receiveAgreeID = []
+    vehicle.waitPath = None
+    _clear_pending_agreement(vehicle)
+    clear_agreement_lease(vehicle, "agreement_completed")
+    COUNTS["agreement_committed"] += 1
+    diagnostic_trace.record_negotiation(
+        vehicle, desired, "applied", accept=True,
+        reason="all_agreements_received")
+    return "applied"
+
+
 def apply_negotiation_request(request, choice):
     """Apply the sole mutable half of a prepared negotiation request."""
     choice = apply_decision(request, choice)
@@ -411,6 +560,13 @@ def apply_negotiation_request(request, choice):
         vehicle.receiveAgreeID.append(vehicle.id)
         vehicle.isWaitAgree = True
         vehicle.waitPath = desired
+        vehicle._mcs_pending_agreement = {
+            "sender": str(desired.vehID),
+            "desired_path_id": str(desired.pathID),
+            "accepted_at": float(vehicle.simTime),
+            "region": copy.deepcopy(request.get("region")),
+            "prediction_method": prediction_method,
+        }
         diagnostic_trace.record_negotiation(
             vehicle, desired, "waiting_for_agreement", accept=True,
             reason=prediction_method, collision=collision,
@@ -496,8 +652,11 @@ def transmitted_path(path, now, lane_context=None):
         ):
             setattr(result, name, values[start:end])
     if lane_context:
-        for name in ("road_id", "lane_id", "lane_index", "lane_position",
-                     "allowed_speed_mps"):
+        for name in (
+                "road_id", "lane_id", "lane_index", "lane_position",
+                "allowed_speed_mps", "maximum_acceleration_mps2",
+                "comfortable_deceleration_mps2", "headway_s",
+                "minimum_gap_m", "vehicle_length_m"):
             setattr(result, name, lane_context.get(name))
     return result
 
@@ -517,18 +676,41 @@ def current_lane_context(vehicle, traci):
     allowed_speed = min(road_allowed_speed, vehicle_max_speed)
     if not math.isfinite(allowed_speed) or allowed_speed <= 0:
         allowed_speed = None
+    def vehicle_type_value(name, fallback):
+        getter = getattr(traci.vehicletype, name, None)
+        if getter is None:
+            return float(fallback)
+        try:
+            value = float(getter(vehicle.typeID))
+        except (TypeError, ValueError):
+            return float(fallback)
+        return value if math.isfinite(value) and value >= 0 else float(fallback)
+
     context = {
         "road_id": traci.vehicle.getRoadID(vehicle.id),
         "lane_id": traci.vehicle.getLaneID(vehicle.id),
         "lane_index": traci.vehicle.getLaneIndex(vehicle.id),
         "lane_position": traci.vehicle.getLanePosition(vehicle.id),
         "allowed_speed_mps": allowed_speed,
+        "maximum_acceleration_mps2": vehicle_type_value("getAccel", 3.0),
+        "comfortable_deceleration_mps2": vehicle_type_value("getDecel", 5.0),
+        "headway_s": vehicle_type_value("getTau", 1.5),
+        "minimum_gap_m": vehicle_type_value("getMinGap", 5.0),
+        "vehicle_length_m": vehicle_type_value(
+            "getLength", getattr(vehicle, "length", 5.0)),
     }
     vehicle.road = context["road_id"]
     vehicle.lane_id = context["lane_id"]
     vehicle.lane = context["lane_index"]
     vehicle.lane_position = context["lane_position"]
     vehicle.allowed_speed_mps = context["allowed_speed_mps"]
+    vehicle.maximum_acceleration_mps2 = context[
+        "maximum_acceleration_mps2"]
+    vehicle.comfortable_deceleration_mps2 = context[
+        "comfortable_deceleration_mps2"]
+    vehicle.headway_s = context["headway_s"]
+    vehicle.minimum_gap_m = context["minimum_gap_m"]
+    vehicle.vehicle_length_m = context["vehicle_length_m"]
     return context
 
 
@@ -624,13 +806,9 @@ def judge_yield(vehicle, collisions, obstacles, traci, merge=False):
     if vehicle.WithAgreementPhase and vehicle.isWaitAgree:
         if vehicle.waitPath.pathID in desired_ids:
             return
-        diagnostic_trace.record_negotiation(
-            vehicle, vehicle.waitPath, "cancelled",
-            reason="desired_path_disappeared")
-        vehicle.isWaitAgree = False
-        vehicle.waitAgreeID = []
-        vehicle.receiveAgreeID = []
-        vehicle.waitPath = None
+        cancel_agreement(
+            vehicle, "desired_path_disappeared", clear_lease=False,
+            clear_alternative=False)
     for collision in collisions:
         desired = collision["path"]
         if merge:
@@ -848,6 +1026,7 @@ def judge_yield(vehicle, collisions, obstacles, traci, merge=False):
                                   if yamashita_accept is not None else None),
             "proposal_choice": proposal_choice,
             "proposal_evaluation": proposal_evaluation,
+            "region": copy.deepcopy(region),
             "applied": False,
             "two_stage_reservation": bool(
                 merge and TWO_STAGE_MERGE_NEGOTIATION

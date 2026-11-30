@@ -56,6 +56,10 @@ def traci():
                          getLeader=Mock(return_value=None),
                          getFollower=Mock(return_value=("", -1))),
               vehicletype=NS(getAccel=Mock(return_value=3),
+                             getDecel=Mock(return_value=5),
+                             getTau=Mock(return_value=1.5),
+                             getMinGap=Mock(return_value=5),
+                             getLength=Mock(return_value=5),
                              getMaxSpeed=Mock(return_value=12)))
 
 
@@ -322,6 +326,11 @@ class ThesisTIVTests(unittest.TestCase):
         self.assertEqual(packet.lane_index, 1)
         self.assertEqual(packet.lane_position, 12.5)
         self.assertEqual(packet.allowed_speed_mps, 10)
+        self.assertEqual(packet.maximum_acceleration_mps2, 3)
+        self.assertEqual(packet.comfortable_deceleration_mps2, 5)
+        self.assertEqual(packet.headway_s, 1.5)
+        self.assertEqual(packet.minimum_gap_m, 5)
+        self.assertEqual(packet.vehicle_length_m, 5)
         self.assertEqual(sender.lane_id, "sender-road_1")
         self.assertEqual(sender.allowed_speed_mps, 10)
         desired.x[0] = 999
@@ -388,6 +397,93 @@ class ThesisTIVTests(unittest.TestCase):
         self.assertIs(v.waitPath, desired)
         v.waitAgreeID.append("new")
         self.assertEqual(desired.negotiationID, ["2"])
+
+    def test_completed_agreement_preserves_legacy_commit_when_disabled(self):
+        v, desired, _ = self.decision()
+        v.WithAgreementPhase = True
+        alternative = path("2", "alter", speed=6)
+        original = v.plannedPath
+        v.alter_straight_path = alternative
+        v.waitPath = desired
+        v.waitAgreeID = ["2"]
+        v.receiveAgreeID = ["2"]
+        v.isWaitAgree = True
+
+        with (patch.object(tiv, "AGREEMENT_COMMIT_REVALIDATION", False),
+              patch.object(
+                  tiv.deceleration_prediction,
+                  "agreement_commit_decision") as decision):
+            outcome = tiv.finalize_agreement(v)
+
+        self.assertEqual(outcome, "applied")
+        self.assertIs(v.plannedPath, alternative)
+        self.assertIsNot(v.plannedPath, original)
+        self.assertFalse(v.isWaitAgree)
+        decision.assert_not_called()
+
+    def test_commit_revalidation_cancels_newly_harmful_accept(self):
+        v, desired, _ = self.decision()
+        v.WithAgreementPhase = True
+        original = v.plannedPath
+        v.alter_straight_path = path("2", "alter", speed=6)
+        v.waitPath = desired
+        v.waitAgreeID = ["2"]
+        v.receiveAgreeID = ["2"]
+        v.isWaitAgree = True
+        v._mcs_pending_agreement = {
+            "sender": "1", "desired_path_id": desired.pathID,
+            "accepted_at": 0.0, "region": region(),
+            "prediction_method": "normalized-deceleration-propagation",
+        }
+
+        with (patch.object(tiv, "AGREEMENT_COMMIT_REVALIDATION", True),
+              patch.object(
+                  tiv.deceleration_prediction,
+                  "agreement_commit_decision", return_value=False)):
+            outcome = tiv.finalize_agreement(v)
+
+        self.assertEqual(outcome, "cancelled")
+        self.assertIs(v.plannedPath, original)
+        self.assertIsNone(v.alter_straight_path)
+        self.assertFalse(v.isWaitAgree)
+        self.assertIn(desired.pathID, v.yetJudgedList)
+
+    def test_commit_revalidation_applies_latest_accepted_path(self):
+        v, desired, _ = self.decision()
+        v.WithAgreementPhase = True
+        v.simTime = 0.3
+        latest_desired = copy.deepcopy(desired)
+        latest_desired.t = [value + 0.2 for value in desired.t]
+        latest_region = region(21)
+        latest_desired.tiv_by_receiver = {
+            "2": {"region": latest_region},
+        }
+        v.receivedPaths = [latest_desired]
+        alternative = path("2", "alter", speed=6)
+        v.alter_straight_path = alternative
+        v.waitPath = desired
+        v.waitAgreeID = ["2"]
+        v.receiveAgreeID = ["2"]
+        v.isWaitAgree = True
+        v._mcs_pending_agreement = {
+            "sender": "1", "desired_path_id": desired.pathID,
+            "accepted_at": 0.0, "region": region(),
+            "prediction_method": "normalized-deceleration-propagation",
+        }
+
+        with (patch.object(tiv, "AGREEMENT_COMMIT_REVALIDATION", True),
+              patch.object(
+                  tiv.deceleration_prediction,
+                  "agreement_commit_decision", return_value=True) as decision):
+            outcome = tiv.finalize_agreement(v)
+
+        self.assertEqual(outcome, "applied")
+        self.assertIs(v.plannedPath, alternative)
+        self.assertEqual(v.status, "yield")
+        self.assertEqual(v.leader, desired.vehID)
+        self.assertIs(v.leadPath, latest_desired)
+        self.assertIs(decision.call_args.args[1], latest_desired)
+        self.assertEqual(decision.call_args.args[4], latest_region)
 
     def test_agreement_lease_reuses_accept_for_same_physical_conflict(self):
         v, desired, collisions = self.decision()

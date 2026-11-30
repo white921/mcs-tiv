@@ -38,6 +38,8 @@ from deceleration_loss import (  # noqa: E402
 )
 from fixed_vehicle_inputs import load_fixed_vehicle_input  # noqa: E402
 
+FOLLOWER_MODELS = ("legacy-gap", "idm")
+
 SPEED = re.compile(r"^all_speed\s*:\s*(\S+)\s*$", re.MULTILINE)
 MIX = re.compile(r"^vehicle_mix\s*:\s*Bus\s+(\d+)\s+Car\s+(\d+)", re.MULTILINE)
 
@@ -53,12 +55,14 @@ CONTROLLED_MCS_ENV = {
     "MCS_DECELERATION_MODE",
     "MCS_DECELERATION_CONVEX_LAMBDA",
     "MCS_DECELERATION_FOLLOWER_NORMALIZATION",
+    "MCS_DECELERATION_FOLLOWER_MODEL",
     # Retired proposal switches are also scrubbed so old shell state cannot
     # silently describe or influence a new normalized-formula run.
     "MCS_DECELERATION_LOSS_LAMBDA",
     "MCS_DECELERATION_LOSS_MODE",
     "MCS_DECELERATION_TIME_HALF_LIFE_S",
     "MCS_AGREEMENT_LEASE_S",
+    "MCS_AGREEMENT_COMMIT_REVALIDATION",
     "MCS_MERGE_NEGOTIATION_LEAD_S",
     "MCS_TWO_STAGE_MERGE_NEGOTIATION",
     "MCS_REJECTION_WAIT_CAP_S",
@@ -244,6 +248,13 @@ def deceleration_prediction_manifest(args):
         "z_time": "(t_request-t_receiver)/10s",
         "z_follow": normalizations[args.deceleration_follower_normalization],
         "follower_normalization": args.deceleration_follower_normalization,
+        "follower_model": getattr(
+            args, "deceleration_follower_model", "legacy-gap"),
+        "follower_parameters": (
+            "vehicle-specific accel, decel, tau, minGap, length and allowed "
+            "speed transmitted in each MCM" if getattr(
+                args, "deceleration_follower_model", "legacy-gap") == "idm"
+            else "legacy fixed defaults (3.0, 5.0, 1.5, 5.0)"),
         "follower_effect": (
             "I_i=integral_0^10s((v_reject-v_accept)/v_allowed_i)dt/10s"),
         "convex_lambda": args.deceleration_convex_lambda,
@@ -407,7 +418,13 @@ def run_task(task, args):
                    if args.deceleration_active else DEFAULT_CONVEX_LAMBDA),
                MCS_DECELERATION_FOLLOWER_NORMALIZATION=(
                    args.deceleration_follower_normalization),
+               MCS_DECELERATION_FOLLOWER_MODEL=getattr(
+                   args, "deceleration_follower_model", "legacy-gap"),
                MCS_AGREEMENT_LEASE_S=str(args.agreement_lease_seconds),
+               MCS_AGREEMENT_COMMIT_REVALIDATION=(
+                   "1" if getattr(
+                       args, "agreement_commit_revalidation", False)
+                   else "0"),
                MCS_MERGE_NEGOTIATION_LEAD_S=str(
                    args.merge_negotiation_lead_seconds),
                MCS_TWO_STAGE_MERGE_NEGOTIATION=(
@@ -495,6 +512,12 @@ def run_task(task, args):
             "scope": "accept-signal-only",
             "conflict_region_tolerance_m": 2.0,
             "retains_priority_or_trajectory": False,
+        },
+        "agreement_commit_revalidation": {
+            "enabled": bool(getattr(
+                args, "agreement_commit_revalidation", False)),
+            "timing": "after all agreement IDs arrive, before path commit",
+            "failure_policy": "keep old planned path and cancel provisional accept",
         },
         "merge_negotiation_lead": {
             "enabled": args.merge_negotiation_lead_seconds > 0,
@@ -643,8 +666,18 @@ def main():
         help=("normalization for the signed follower-effect sum; "
               "default maximum-followers preserves the existing formula"))
     parser.add_argument(
+        "--deceleration-follower-model",
+        choices=FOLLOWER_MODELS,
+        default="legacy-gap",
+        help=("longitudinal model used for detected followers; idm uses "
+              "vehicle-specific parameters transmitted in the MCM"))
+    parser.add_argument(
         "--agreement-lease-seconds", type=float, default=0.0,
         help="reuse a feasible Accept for the same sender/conflict region; 0 disables it")
+    parser.add_argument(
+        "--agreement-commit-revalidation", action="store_true",
+        help=("treat initial Accept as provisional and re-evaluate from the "
+              "latest state after all agreement packets arrive"))
     parser.add_argument(
         "--merge-negotiation-lead-seconds", type=float, default=0.0,
         help="start merge requests this many free-flow seconds before lane end; 0 keeps 200 m")
@@ -794,7 +827,12 @@ def main():
         "deceleration_follower_normalization": (
             args.deceleration_follower_normalization
             if args.deceleration_active else None),
+        "deceleration_follower_model": (
+            getattr(args, "deceleration_follower_model", "legacy-gap")
+            if args.deceleration_active else None),
         "agreement_lease_seconds": args.agreement_lease_seconds,
+        "agreement_commit_revalidation": (
+            bool(getattr(args, "agreement_commit_revalidation", False))),
         "merge_negotiation_lead_seconds": (
             args.merge_negotiation_lead_seconds),
         "two_stage_merge_negotiation": args.two_stage_merge_negotiation,

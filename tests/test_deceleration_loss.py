@@ -580,6 +580,50 @@ class DecelerationLossTests(unittest.TestCase):
         self.assertEqual(result["time_weight"], 0.75)
         self.assertEqual(result["follower_normalization"], "sqrt-followers")
 
+    def test_idm_follower_uses_transmitted_vehicle_limits(self):
+        times = tuple(index / 10 for index in range(101))
+        base = loss.SpeedProfile("bus", times, (10.0,) * 101)
+        leader = loss.SpeedProfile("lead", times, (5.0,) * 101)
+        follower_path = NS(
+            s_d=[10.0] * 101,
+            allowed_speed_mps=11.11,
+            maximum_acceleration_mps2=1.0,
+            comfortable_deceleration_mps2=3.0,
+            headway_s=1.5,
+            minimum_gap_m=5.0,
+        )
+
+        with patch.object(prediction, "FOLLOWER_MODEL", "idm"):
+            result = prediction._propagate_follower(
+                "bus", base, leader, 35.0, follower_path)
+
+        changes = [
+            after - before
+            for before, after in zip(result.speeds, result.speeds[1:])
+        ]
+        self.assertLess(result.speeds[-1], result.speeds[0])
+        self.assertGreaterEqual(min(changes), -0.300001)
+        self.assertLessEqual(max(changes), 0.100001)
+
+    def test_legacy_follower_preserves_fixed_deceleration(self):
+        times = tuple(index / 10 for index in range(101))
+        base = loss.SpeedProfile("bus", times, (10.0,) * 101)
+        leader = loss.SpeedProfile("lead", times, (0.0,) * 101)
+        follower_path = NS(
+            s_d=[10.0] * 101,
+            allowed_speed_mps=11.11,
+            maximum_acceleration_mps2=1.0,
+            comfortable_deceleration_mps2=3.0,
+            headway_s=1.5,
+            minimum_gap_m=5.0,
+        )
+
+        with patch.object(prediction, "FOLLOWER_MODEL", "legacy-gap"):
+            result = prediction._propagate_follower(
+                "bus", base, leader, 5.0, follower_path)
+
+        self.assertAlmostEqual(result.speeds[1], 9.5)
+
     def test_active_decision_is_available_only_in_active_mode(self):
         def path(veh, kind, speeds):
             return NS(vehID=veh, type=kind, pathID=veh + kind,

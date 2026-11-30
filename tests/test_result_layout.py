@@ -20,8 +20,10 @@ class ResultLayoutTests(unittest.TestCase):
             "deceleration_active": True,
             "deceleration_convex_lambda": RUNNER.DEFAULT_CONVEX_LAMBDA,
             "deceleration_follower_normalization": "maximum-followers",
+            "deceleration_follower_model": "legacy-gap",
             "prediction_event_trace": False,
             "agreement_lease_seconds": 0.0,
+            "agreement_commit_revalidation": False,
             "merge_negotiation_lead_seconds": 0.0,
             "two_stage_merge_negotiation": False,
             "cases": ["eval3"],
@@ -66,10 +68,12 @@ class ResultLayoutTests(unittest.TestCase):
             "MCS_DECELERATION_MODE": "active",
             "MCS_DECELERATION_CONVEX_LAMBDA": "0.25",
             "MCS_DECELERATION_FOLLOWER_NORMALIZATION": "mean-followers",
+            "MCS_DECELERATION_FOLLOWER_MODEL": "idm",
             "MCS_DECELERATION_TIME_HALF_LIFE_S": "99",
             "MCS_DECELERATION_LOSS_LAMBDA": "99",
             "MCS_REJECTION_WAIT_CAP_S": "99",
             "MCS_AGREEMENT_LEASE_S": "99",
+            "MCS_AGREEMENT_COMMIT_REVALIDATION": "1",
             "MCS_MERGE_NEGOTIATION_LEAD_S": "99",
             "MCS_TWO_STAGE_MERGE_NEGOTIATION": "1",
             "MCS_DECELERATION_LOSS_MODE": "terminal-held",
@@ -98,6 +102,7 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(manifest["maximum_followers"], 40)
         self.assertEqual(
             manifest["follower_normalization"], "maximum-followers")
+        self.assertEqual(manifest["follower_model"], "legacy-gap")
         self.assertEqual(manifest["z_follow"], "sum(I_i)/N_max")
         self.assertEqual(
             manifest["maximum_followers_basis"]["same_direction_lanes"], 2)
@@ -118,6 +123,13 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(manifest["follower_normalization"], "sqrt-followers")
         self.assertIn("sqrt(n*N_max)", manifest["z_follow"])
         self.assertFalse(manifest["legacy_threshold_equivalent"])
+
+    def test_manifest_records_idm_follower_model(self):
+        manifest = RUNNER.deceleration_prediction_manifest(self.args(
+            deceleration_follower_model="idm"))
+
+        self.assertEqual(manifest["follower_model"], "idm")
+        self.assertIn("vehicle-specific", manifest["follower_parameters"])
 
     def test_compact_batch_can_disable_prediction_event_trace(self):
         args = self.args(prediction_event_trace=False)

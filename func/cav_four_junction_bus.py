@@ -273,33 +273,12 @@ class CAV_bus:
 
         # 他の車両が全て交渉を受け入れる場合に代替経路を予定経路に設定
         if self.WithAgreementPhase and self.isWaitAgree:
-            self.waitAgreeID.sort()
-            self.receiveAgreeID.sort()
             print("\tagree wait id", self.waitAgreeID, "receive id", self.receiveAgreeID)
-            if self.waitAgreeID == self.receiveAgreeID:
-                print("\talter to", self.waitPath.pathID)
-                self.alter_straight_path.type = "planned"
-                self.plannedPath = self.alter_straight_path
-                self.alter_straight_path = None
-                self.status = "yield"
-                self.leader = self.waitPath.vehID
-                self.leadPath = self.waitPath
-                self.isPathValid = True
-
-                self.isWaitAgree = False
-                self.waitAgreeID = []
-                self.receiveAgreeID = []
-                self.waitPath = None
-                thesis_tiv.clear_agreement_lease(self, "agreement_completed")
+            thesis_tiv.finalize_agreement(self)
 
         # 期限切れの代替経路を削除
         if self.alter_straight_path and round(self.simTime - self.alter_straight_path.t[0], 2) >= pathValidTime:
-            self.alter_straight_path = None
-            self.isWaitAgree = False
-            self.waitAgreeID = []
-            self.receiveAgreeID = []
-            self.waitPath = None
-            thesis_tiv.clear_agreement_lease(self, "alternative_expired")
+            thesis_tiv.cancel_agreement(self, "alternative_expired")
 
         # 新しい経路を生成
         if not self.plannedPath or round(self.simTime - self.plannedPath.t[0], 2) >= thesis_tiv.planned_update_interval(self, pathValidTime) or self.isPathValid == False:

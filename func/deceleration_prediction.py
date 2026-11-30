@@ -36,6 +36,7 @@ STANDSTILL_GAP = 5.0
 LANE_TOLERANCE = 2.0
 MERGE_TOLERANCE = 1.6
 ALIGNMENT_COSINE = math.cos(math.radians(30.0))
+FOLLOWER_MODELS = ("legacy-gap", "idm")
 
 
 def _convex_lambda_from_environment():
@@ -57,8 +58,19 @@ def _follower_normalization_from_environment():
     return value
 
 
+def _follower_model_from_environment():
+    value = os.environ.get(
+        "MCS_DECELERATION_FOLLOWER_MODEL", "legacy-gap")
+    if value not in FOLLOWER_MODELS:
+        raise ValueError(
+            "MCS_DECELERATION_FOLLOWER_MODEL must be one of "
+            + ", ".join(FOLLOWER_MODELS))
+    return value
+
+
 CONVEX_LAMBDA = _convex_lambda_from_environment()
 FOLLOWER_NORMALIZATION = _follower_normalization_from_environment()
+FOLLOWER_MODEL = _follower_model_from_environment()
 # 200 m communication range / (5 m vehicle + 5 m minimum gap) = 20
 # followers per lane; the lane-closure model has two same-direction lanes.
 MAXIMUM_FOLLOWERS = 40
@@ -278,7 +290,32 @@ def _followers(leader_id, leader_path, candidates, now, excluded):
             for _, _, vehicle_id, path, gap in sorted(queue)]
 
 
-def _propagate_follower(vehicle_id, base, leader, gap):
+def _finite_positive(value, fallback):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return float(fallback)
+    return value if math.isfinite(value) and value > 0 else float(fallback)
+
+
+def _following_parameters(path):
+    """Return the transmitted vehicle-specific longitudinal parameters."""
+    return {
+        "maximum_acceleration_mps2": _finite_positive(
+            getattr(path, "maximum_acceleration_mps2", None), MAX_ACCEL),
+        "comfortable_deceleration_mps2": _finite_positive(
+            getattr(path, "comfortable_deceleration_mps2", None), MAX_DECEL),
+        "headway_s": _finite_positive(
+            getattr(path, "headway_s", None), HEADWAY),
+        "minimum_gap_m": _finite_positive(
+            getattr(path, "minimum_gap_m", None), STANDSTILL_GAP),
+        "allowed_speed_mps": _finite_positive(
+            getattr(path, "allowed_speed_mps", None),
+            max(getattr(path, "s_d", [0.1]), default=0.1)),
+    }
+
+
+def _propagate_follower_legacy(vehicle_id, base, leader, gap):
     """Predict a follower with 1 s replans and 0.1 s state integration.
 
     At each one-second boundary a target speed is taken from the vehicle's
@@ -294,7 +331,8 @@ def _propagate_follower(vehicle_id, base, leader, gap):
         duration = (end - start) * DT
         current = speeds[-1]
         target = base.speeds[end]
-        planned_accel = max(-MAX_DECEL, min(MAX_ACCEL, (target - current) / duration))
+        planned_accel = max(
+            -MAX_DECEL, min(MAX_ACCEL, (target - current) / duration))
         for index in range(start, end):
             current = speeds[-1]
             leader_speed = leader.speeds[index]
@@ -306,6 +344,68 @@ def _propagate_follower(vehicle_id, base, leader, gap):
             current_gap = max(0.0, current_gap + (leader_speed - next_speed) * DT)
             speeds.append(next_speed)
     return SpeedProfile(vehicle_id, base.times, tuple(speeds))
+
+
+def _propagate_follower_idm(vehicle_id, base, leader, gap, parameters):
+    """Predict smooth longitudinal following with transmitted CAV limits.
+
+    The legacy predictor applies full configured deceleration whenever the
+    time-gap threshold is crossed.  IDM instead changes acceleration
+    continuously with gap and closing speed, while the follower's transmitted
+    baseline path remains its desired free-flow speed.  Acceleration and
+    braking are bounded by that vehicle's own type parameters (including the
+    lower bus limits used by the scenarios).
+    """
+    speeds = [base.speeds[0]]
+    current_gap = max(1e-3, float(gap))
+    maximum_acceleration = parameters["maximum_acceleration_mps2"]
+    comfortable_deceleration = parameters["comfortable_deceleration_mps2"]
+    headway = parameters["headway_s"]
+    minimum_gap = parameters["minimum_gap_m"]
+    allowed_speed = parameters["allowed_speed_mps"]
+    braking_scale = 2.0 * math.sqrt(
+        maximum_acceleration * comfortable_deceleration)
+    for index in range(100):
+        current = speeds[-1]
+        leader_speed = max(0.0, leader.speeds[index])
+        baseline_target = max(0.0, base.speeds[index + 1])
+        desired_speed = min(allowed_speed, baseline_target)
+        if desired_speed <= 1e-6:
+            acceleration = -comfortable_deceleration
+        else:
+            closing_speed = current - leader_speed
+            dynamic_gap = minimum_gap + max(
+                0.0,
+                current * headway
+                + current * closing_speed / braking_scale,
+            )
+            free_road = (current / desired_speed) ** 4
+            interaction = (dynamic_gap / current_gap) ** 2
+            acceleration = maximum_acceleration * (
+                1.0 - free_road - interaction)
+            acceleration = max(
+                -comfortable_deceleration,
+                min(maximum_acceleration, acceleration))
+        next_speed = max(0.0, current + acceleration * DT)
+        # The continuous IDM step can overshoot a very small gap at 0.1 s.
+        # Keep the predicted bumper gap non-negative without exceeding the
+        # vehicle-specific braking limit in ordinary states.
+        collision_free_speed = leader_speed + current_gap / DT
+        next_speed = min(next_speed, max(0.0, collision_free_speed))
+        current_gap = max(
+            0.0, current_gap + (leader_speed - next_speed) * DT)
+        speeds.append(next_speed)
+    return SpeedProfile(vehicle_id, base.times, tuple(speeds))
+
+
+def _propagate_follower(vehicle_id, base, leader, gap, follower_path):
+    if FOLLOWER_MODEL == "legacy-gap":
+        return _propagate_follower_legacy(vehicle_id, base, leader, gap)
+    if FOLLOWER_MODEL == "idm":
+        parameters = _following_parameters(follower_path)
+        return _propagate_follower_idm(
+            vehicle_id, base, leader, gap, parameters)
+    raise ValueError("unsupported follower model")
 
 
 def _case_profiles(roots, candidates, now):
@@ -321,7 +421,8 @@ def _case_profiles(roots, candidates, now):
                 root_id, leader_path, candidates, now, assigned):
             fx, fy = _position(follower_path, now)
             base = _profile(follower_path, follower_id, now)
-            leader = _propagate_follower(follower_id, base, leader, gap)
+            leader = _propagate_follower(
+                follower_id, base, leader, gap, follower_path)
             profiles[follower_id] = leader
             assigned.add(follower_id)
             leader_path = follower_path
@@ -430,6 +531,7 @@ def _evaluate_detail(receiver, desired, alternative, now, conflict_region):
                   maximum_terminal_difference),
               "replan_interval_s": REPLAN_INTERVAL,
               "follower_replans": len(union_follower_ids) * int(HORIZON / REPLAN_INTERVAL)}
+    result["follower_model"] = FOLLOWER_MODEL
     return result, accept, reject
 
 
@@ -460,7 +562,9 @@ def direct_tiv_profiles(receiver, desired, alternative, now, decision):
             for vehicle_id, path in roots.items()}
 
 
-def _record_evaluation(receiver, desired, alternative, now, conflict_region, mode):
+def _record_evaluation(
+        receiver, desired, alternative, now, conflict_region, mode,
+        decision_phase="initial"):
     """Evaluate and audit a proposal decision without mutating vehicle state."""
     if MODE != mode:
         return None
@@ -485,6 +589,7 @@ def _record_evaluation(receiver, desired, alternative, now, conflict_region, mod
                 metadata={
                     "method": "normalized-deceleration-propagation",
                     "predictor": "10s-kinematic-following",
+                    "decision_phase": decision_phase,
                     "receiver_id": str(receiver.id), "sender_id": str(desired.vehID),
                     "desired_path_id": str(desired.pathID),
                     "alternative_path_id": str(alternative.pathID),
@@ -507,10 +612,12 @@ def _record_evaluation(receiver, desired, alternative, now, conflict_region, mod
                     "convex_lambda": result["convex_lambda"],
                     "time_weight": result["time_weight"],
                     "follower_weight": result["follower_weight"],
+                    "follower_model": result["follower_model"],
                 })
         record = {"time": now, "receiver": str(receiver.id), "sender": str(desired.vehID),
                   "desired_path_id": desired.pathID, "alternative_path_id": alternative.pathID,
                   "status": "evaluated", "predictor": "10s-kinematic-following",
+                  "decision_phase": decision_phase,
                   **result}
     if len(RECORDS) < 500:
         RECORDS.append(record)
@@ -538,6 +645,25 @@ def active_decision(receiver, desired, alternative, now, conflict_region):
     return record["decision"] == "accept"
 
 
+def agreement_commit_decision(
+        receiver, desired, alternative, now, conflict_region):
+    """Re-evaluate a provisional Accept from the live agreement-end state."""
+    if MODE != "active":
+        return None
+    COUNTS["agreement_commit_revalidations"] += 1
+    record = _record_evaluation(
+        receiver, desired, alternative, now, conflict_region, "active",
+        decision_phase="agreement_commit")
+    if record is None or record["status"] != "evaluated":
+        COUNTS["agreement_commit_unsupported"] += 1
+        return None
+    accepted = record["decision"] == "accept"
+    COUNTS[
+        "agreement_commit_accept" if accepted else
+        "agreement_commit_reject"] += 1
+    return accepted
+
+
 def record_tiv_comparison(proposal_accept, tiv_accept):
     """Count whether the active proposal would differ from TIV at this event."""
     if MODE != "active":
@@ -555,6 +681,7 @@ def _write_audit():
                 "mode": MODE,
                 "convex_lambda": CONVEX_LAMBDA,
                 "follower_normalization": FOLLOWER_NORMALIZATION,
+                "follower_model": FOLLOWER_MODEL,
                 "prediction_horizon_s": HORIZON,
                 "maximum_followers": MAXIMUM_FOLLOWERS,
                 "counts": dict(COUNTS),

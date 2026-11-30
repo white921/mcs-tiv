@@ -118,6 +118,8 @@ def capture_shared_modules(evaluation_metrics, deceleration_prediction, thesis_t
         },
         "deceleration_prediction": {
             "COUNTS": deceleration_prediction.COUNTS,
+            "FOLLOWER_COUNT_HISTOGRAM": (
+                deceleration_prediction.FOLLOWER_COUNT_HISTOGRAM),
             "RECORDS": deceleration_prediction.RECORDS,
             "ACTIVE_DECISION_UNTIL": deceleration_prediction.ACTIVE_DECISION_UNTIL,
             "MODE": deceleration_prediction.MODE,
@@ -150,6 +152,9 @@ def restore_shared_modules(
         metrics.get("ACTIVE_PHYSICAL_COLLISIONS", set()))
     prediction = state["deceleration_prediction"]
     _replace_mapping(deceleration_prediction.COUNTS, prediction["COUNTS"])
+    _replace_mapping(
+        deceleration_prediction.FOLLOWER_COUNT_HISTOGRAM,
+        prediction.get("FOLLOWER_COUNT_HISTOGRAM", {}))
     deceleration_prediction.RECORDS[:] = prediction["RECORDS"]
     _replace_mapping(
         deceleration_prediction.ACTIVE_DECISION_UNTIL,

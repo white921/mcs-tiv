@@ -58,7 +58,8 @@ class MCSCheckpointTests(unittest.TestCase):
             PHYSICAL_COLLISION_FRAMES=["old"],
             ACTIVE_PHYSICAL_COLLISIONS={"old"})
         prediction = NS(
-            COUNTS=Counter(old=1), RECORDS=["old"],
+            COUNTS=Counter(old=1), FOLLOWER_COUNT_HISTOGRAM=Counter({1: 1}),
+            RECORDS=["old"],
             ACTIVE_DECISION_UNTIL={"old": 1}, MODE="old")
         tiv = NS(COUNTS=Counter(old=1), EXAMPLES=["old"])
         state = {
@@ -74,7 +75,9 @@ class MCSCheckpointTests(unittest.TestCase):
                 "ACTIVE_PHYSICAL_COLLISIONS": {"active"},
             },
             "deceleration_prediction": {
-                "COUNTS": Counter(new=2), "RECORDS": ["new"],
+                "COUNTS": Counter(new=2),
+                "FOLLOWER_COUNT_HISTOGRAM": Counter({2: 3}),
+                "RECORDS": ["new"],
                 "ACTIVE_DECISION_UNTIL": {"new": 4}, "MODE": "new",
             },
             "thesis_tiv": {
@@ -89,6 +92,7 @@ class MCSCheckpointTests(unittest.TestCase):
         self.assertEqual(metrics.PHYSICAL_COLLISION_FRAMES, ["collision"])
         self.assertEqual(metrics.ACTIVE_PHYSICAL_COLLISIONS, {"active"})
         self.assertEqual(prediction.ACTIVE_DECISION_UNTIL, {"new": 4})
+        self.assertEqual(prediction.FOLLOWER_COUNT_HISTOGRAM, {2: 3})
         self.assertEqual(prediction.MODE, "new")
         self.assertEqual(tiv.EXAMPLES, ["new"])
 
