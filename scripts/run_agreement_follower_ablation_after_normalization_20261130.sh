@@ -7,41 +7,32 @@ source_commit="${2:?source commit is required}"
 python315="/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv/.venv-py315-sumo128/bin/python3.15"
 sumo_home="/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv/.venv-py315-sumo128/lib/python3.15/site-packages/sumo"
 normalization_root="/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-merge-follower-normalization"
+sqrt_output="$normalization_root/results/runs/merge-follower-normalization-sqrt-l0466321-development-v2-20261130"
+mean_output="$normalization_root/results/runs/merge-follower-normalization-mean-l0408560-development-v2-20261130"
+orchestration_log="$sqrt_output/orchestration.jsonl"
 smoke_root="/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-smoke-artifacts/20261130-agreement-follower-ablation"
 lambda_value="0.4663214828907273"
 fixed_input="fixed_inputs/thesis/eval7-flow-sweep/requesting-1000-accepting-1000/seed-{seed}.jsonl"
 
-printf '{"event":"waiting_for_normalization_batch","unit":"%s"}\n' \
+printf '{"event":"waiting_for_normalization_queue_submission","unit":"%s"}\n' \
     "$current_unit"
-while systemctl --user is-active --quiet "$current_unit"; do
+while true; do
+    submitted=0
+    if [[ -f "$orchestration_log" ]]; then
+        submitted="$(grep -c '"event": "slot_filled"' "$orchestration_log" || true)"
+    fi
+    if (( submitted >= 20 )); then
+        break
+    fi
+    if ! systemctl --user is-active --quiet "$current_unit"; then
+        printf '{"event":"normalization_unit_stopped_before_all_submitted","submitted":%s}\n' \
+            "$submitted" >&2
+        exit 1
+    fi
     sleep 30
 done
-
-unit_result="$(systemctl --user show "$current_unit" -p Result --value)"
-exec_status="$(systemctl --user show "$current_unit" -p ExecMainStatus --value)"
-if [[ "$unit_result" != "success" || "$exec_status" != "0" ]]; then
-    printf '{"event":"normalization_unit_failed","result":"%s","status":"%s"}\n' \
-        "$unit_result" "$exec_status" >&2
-    exit 1
-fi
-
-"$python315" -c '
-import json
-import pathlib
-import sys
-root = pathlib.Path(sys.argv[1]) / "results" / "runs"
-names = (
-    "merge-follower-normalization-sqrt-l0466321-development-v2-20261130",
-    "merge-follower-normalization-mean-l0408560-development-v2-20261130",
-)
-for name in names:
-    manifest = json.loads((root / name / "experiment-manifest.json").read_text())
-    status = manifest.get("status")
-    if (manifest.get("status") != "completed"
-            or manifest.get("completed_simulations") != 10
-            or manifest.get("failed_simulations") != 0):
-        raise SystemExit(f"normalization batch is not complete: {name}: {status}")
-' "$normalization_root"
+printf '{"event":"normalization_queue_fully_submitted","submitted":%s}\n' \
+    "$submitted"
 
 if [[ "$(git -C "$experiment_root" rev-parse HEAD)" != "$source_commit" ]]; then
     printf '{"event":"experiment_source_commit_changed"}\n' >&2
@@ -51,10 +42,37 @@ if [[ -n "$(git -C "$experiment_root" status --porcelain)" ]]; then
     printf '{"event":"experiment_worktree_dirty"}\n' >&2
     exit 1
 fi
-if pgrep -x sumo >/dev/null; then
-    printf '{"event":"sumo_processes_remain_after_normalization"}\n' >&2
-    exit 1
-fi
+
+external_active() {
+    "$python315" -c '
+import json
+import pathlib
+import sys
+active = 0
+for root_text in sys.argv[1:]:
+    root = pathlib.Path(root_text)
+    status = json.loads((root / "experiment-manifest.json").read_text()).get("status")
+    if status not in ("running", "completed"):
+        raise SystemExit(f"external experiment is not viable: {root}: {status}")
+    for path in root.rglob("manifest.json"):
+        if json.loads(path.read_text()).get("exit_code") is None:
+            active += 1
+print(active)
+' "$sqrt_output" "$mean_output"
+}
+
+wait_for_stable_slot() {
+    while true; do
+        local external
+        local sumo
+        external="$(external_active)"
+        sumo="$(pgrep -x sumo 2>/dev/null | wc -l || true)"
+        if (( external == sumo && sumo < 15 )); then
+            return
+        fi
+        sleep 10
+    done
+}
 
 mkdir -p "$smoke_root"
 common_smoke=(
@@ -91,6 +109,7 @@ run_smoke() {
     if [[ "$revalidation" == "1" ]]; then
         command+=(--agreement-commit-revalidation)
     fi
+    wait_for_stable_slot
     "${command[@]}"
 }
 
@@ -101,6 +120,8 @@ run_smoke c-idm-no-revalidation idm 0
 run_smoke d-idm-revalidation idm 1
 printf '{"event":"agreement_follower_smoke_completed"}\n'
 
+wait_for_stable_slot
+
 exec "$python315" "$experiment_root/scripts/run_lambda_shared_queue.py" \
     --candidate a-legacy-no-revalidation "$lambda_value" sqrt-followers legacy-gap 0 \
         "$experiment_root" agreement-follower-a-legacy-no-revalidation-development-20261130 \
@@ -110,6 +131,8 @@ exec "$python315" "$experiment_root/scripts/run_lambda_shared_queue.py" \
         "$experiment_root" agreement-follower-c-idm-no-revalidation-development-20261130 \
     --candidate d-idm-revalidation "$lambda_value" sqrt-followers idm 1 \
         "$experiment_root" agreement-follower-d-idm-revalidation-development-20261130 \
+    --external-output "$sqrt_output" \
+    --external-output "$mean_output" \
     --sumo-home "$sumo_home" \
     --python "$python315" \
     --fixed-input-override "$fixed_input" \

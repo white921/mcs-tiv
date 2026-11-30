@@ -64,16 +64,27 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def external_state(output):
-    if output is None:
+def external_state(outputs):
+    if not outputs:
         return "completed", 0
-    manifest_path = output / "experiment-manifest.json"
-    manifest = read_json(manifest_path)
+    if isinstance(outputs, Path):
+        outputs = [outputs]
+    statuses = []
     active = 0
-    for path in output.rglob("manifest.json"):
-        if read_json(path).get("exit_code") is None:
-            active += 1
-    return manifest.get("status"), active
+    for output in outputs:
+        manifest_path = output / "experiment-manifest.json"
+        manifest = read_json(manifest_path)
+        statuses.append(manifest.get("status"))
+        for path in output.rglob("manifest.json"):
+            if read_json(path).get("exit_code") is None:
+                active += 1
+    if any(status == "failed" for status in statuses):
+        return "failed", active
+    if all(status == "completed" for status in statuses):
+        return "completed", active
+    if all(status in ("running", "completed") for status in statuses):
+        return "running", active
+    return "+".join(str(status) for status in statuses), active
 
 
 def base_args(
@@ -147,9 +158,9 @@ def candidate_manifest(args, context, started_at):
             "slots": args.slots,
             "candidate_order": [item[0] for item in args.candidate],
             "seed_order": list(args.seeds),
-            "external_experiment": (
-                str(args.external_output) if args.external_output is not None else None
-            ),
+            "external_experiments": [
+                str(path) for path in (args.external_output or [])
+            ],
             "machine_wide_limit": args.slots,
             "orchestration_log": "orchestration.jsonl",
         },
@@ -245,7 +256,7 @@ def main():
               "FOLLOWER_NORMALIZATION FOLLOWER_MODEL "
               "AGREEMENT_REVALIDATION ROOT RUN_NAME"),
     )
-    parser.add_argument("--external-output", type=Path)
+    parser.add_argument("--external-output", type=Path, action="append")
     parser.add_argument("--external-unit")
     parser.add_argument("--sumo-home", type=Path, required=True)
     parser.add_argument("--python", type=Path, required=True)
@@ -314,7 +325,7 @@ def main():
         seen_tags.add(tag)
 
     if args.external_output is not None:
-        args.external_output = args.external_output.resolve()
+        args.external_output = [path.resolve() for path in args.external_output]
     contexts = {}
     outputs = []
     for (tag, lambda_value, follower_normalization, follower_model,

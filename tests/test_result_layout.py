@@ -157,6 +157,22 @@ class ResultLayoutTests(unittest.TestCase):
         self.assertEqual(args.deceleration_follower_model, "idm")
         self.assertTrue(args.agreement_commit_revalidation)
 
+    def test_shared_queue_sums_multiple_external_batches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            roots = [Path(directory) / "first", Path(directory) / "second"]
+            for root in roots:
+                (root / "eval7" / "seed-1").mkdir(parents=True)
+                QUEUE.write_json(
+                    root / "experiment-manifest.json", {"status": "running"})
+                QUEUE.write_json(
+                    root / "eval7" / "seed-1" / "manifest.json",
+                    {"exit_code": None})
+
+            status, active = QUEUE.external_state(roots)
+
+        self.assertEqual(status, "running")
+        self.assertEqual(active, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
