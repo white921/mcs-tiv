@@ -76,7 +76,15 @@ def external_state(output):
     return manifest.get("status"), active
 
 
-def base_args(args, runner, output, lambda_value, follower_normalization):
+def base_args(
+    args,
+    runner,
+    output,
+    lambda_value,
+    follower_normalization,
+    follower_model="legacy-gap",
+    agreement_commit_revalidation=False,
+):
     return SimpleNamespace(
         output=output,
         sumo_home=args.sumo_home,
@@ -84,7 +92,9 @@ def base_args(args, runner, output, lambda_value, follower_normalization):
         deceleration_active=True,
         deceleration_convex_lambda=lambda_value,
         deceleration_follower_normalization=follower_normalization,
+        deceleration_follower_model=follower_model,
         agreement_lease_seconds=0.0,
+        agreement_commit_revalidation=agreement_commit_revalidation,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,
         diagnostic_traces=False,
@@ -117,6 +127,9 @@ def candidate_manifest(args, context, started_at):
         "deceleration_convex_lambda": context["lambda"],
         "deceleration_follower_normalization": context[
             "follower_normalization"],
+        "deceleration_follower_model": context["follower_model"],
+        "agreement_commit_revalidation": context[
+            "agreement_commit_revalidation"],
         "agreement_lease_seconds": 0.0,
         "merge_negotiation_lead_seconds": 0.0,
         "two_stage_merge_negotiation": False,
@@ -228,7 +241,9 @@ def main():
         metavar="CANDIDATE_FIELD",
         required=True,
         help=("TAG LAMBDA ROOT RUN_NAME, or TAG LAMBDA "
-              "FOLLOWER_NORMALIZATION ROOT RUN_NAME"),
+              "FOLLOWER_NORMALIZATION ROOT RUN_NAME, or TAG LAMBDA "
+              "FOLLOWER_NORMALIZATION FOLLOWER_MODEL "
+              "AGREEMENT_REVALIDATION ROOT RUN_NAME"),
     )
     parser.add_argument("--external-output", type=Path)
     parser.add_argument("--external-unit")
@@ -260,13 +275,24 @@ def main():
         if len(candidate) == 4:
             tag, lambda_text, root_text, run_name = candidate
             follower_normalization = "maximum-followers"
+            follower_model = "legacy-gap"
+            agreement_commit_revalidation = False
         elif len(candidate) == 5:
             (tag, lambda_text, follower_normalization,
              root_text, run_name) = candidate
+            follower_model = "legacy-gap"
+            agreement_commit_revalidation = False
+        elif len(candidate) == 7:
+            (tag, lambda_text, follower_normalization, follower_model,
+             revalidation_text, root_text, run_name) = candidate
+            if revalidation_text not in ("0", "1"):
+                parser.error("AGREEMENT_REVALIDATION must be 0 or 1")
+            agreement_commit_revalidation = revalidation_text == "1"
         else:
             parser.error(
                 "--candidate requires TAG LAMBDA "
-                "[FOLLOWER_NORMALIZATION] ROOT RUN_NAME")
+                "[FOLLOWER_NORMALIZATION [FOLLOWER_MODEL "
+                "AGREEMENT_REVALIDATION]] ROOT RUN_NAME")
         lambda_value = float(lambda_text)
         if tag in seen_tags:
             parser.error(f"duplicate candidate tag: {tag}")
@@ -280,26 +306,33 @@ def main():
             parser.error(
                 "follower normalization must be maximum-followers, "
                 "sqrt-followers, or mean-followers")
+        if follower_model not in ("legacy-gap", "idm"):
+            parser.error("follower model must be legacy-gap or idm")
         parsed_candidates.append((
-            tag, lambda_value, follower_normalization, root, run_name))
+            tag, lambda_value, follower_normalization, follower_model,
+            agreement_commit_revalidation, root, run_name))
         seen_tags.add(tag)
 
     if args.external_output is not None:
         args.external_output = args.external_output.resolve()
     contexts = {}
     outputs = []
-    for (tag, lambda_value, follower_normalization,
-         root, run_name) in parsed_candidates:
+    for (tag, lambda_value, follower_normalization, follower_model,
+         agreement_commit_revalidation, root, run_name) in parsed_candidates:
         output = root / "results" / "runs" / run_name
         if output.exists():
             parser.error(f"output already exists: {output}")
         runner = load_runner(root, tag)
         method_args = base_args(
-            args, runner, output, lambda_value, follower_normalization)
+            args, runner, output, lambda_value, follower_normalization,
+            follower_model, agreement_commit_revalidation)
         contexts[tag] = {
             "tag": tag,
             "lambda": lambda_value,
             "follower_normalization": follower_normalization,
+            "follower_model": follower_model,
+            "agreement_commit_revalidation": (
+                agreement_commit_revalidation),
             "root": root,
             "runner": runner,
             "args": method_args,
@@ -326,6 +359,9 @@ def main():
                 "event": "experiment_started",
                 "lambda": context["lambda"],
                 "follower_normalization": context["follower_normalization"],
+                "follower_model": context["follower_model"],
+                "agreement_commit_revalidation": context[
+                    "agreement_commit_revalidation"],
                 "tasks": len(args.seeds),
                 "shared_slots": args.slots,
             },
@@ -346,7 +382,8 @@ def main():
 
     queue = [
         (tag, seed)
-        for tag, _lambda, _normalization, _root, _run_name in parsed_candidates
+        for (tag, _lambda, _normalization, _model, _revalidation,
+             _root, _run_name) in parsed_candidates
         for seed in args.seeds
     ]
     monitor_state = {"max_sumo": preflight["existing_sumo_processes"], "violation": None}
@@ -360,6 +397,9 @@ def main():
             tag=tag,
             lambda_value=context["lambda"],
             follower_normalization=context["follower_normalization"],
+            follower_model=context["follower_model"],
+            agreement_commit_revalidation=context[
+                "agreement_commit_revalidation"],
             seed=seed,
             queue_index=queue_index,
         )
@@ -374,6 +414,9 @@ def main():
             tag=tag,
             lambda_value=context["lambda"],
             follower_normalization=context["follower_normalization"],
+            follower_model=context["follower_model"],
+            agreement_commit_revalidation=context[
+                "agreement_commit_revalidation"],
             seed=seed,
             queue_index=queue_index,
             exit_code=report.get("exit_code"),
@@ -434,6 +477,9 @@ def main():
             tag=tag,
             lambda_value=context["lambda"],
             follower_normalization=context["follower_normalization"],
+            follower_model=context["follower_model"],
+            agreement_commit_revalidation=context[
+                "agreement_commit_revalidation"],
             status=status,
         )
 
@@ -511,6 +557,9 @@ def main():
                     lambda_value=contexts[tag]["lambda"],
                     follower_normalization=contexts[tag][
                         "follower_normalization"],
+                    follower_model=contexts[tag]["follower_model"],
+                    agreement_commit_revalidation=contexts[tag][
+                        "agreement_commit_revalidation"],
                     seed=seed,
                     queue_index=next_index,
                     external_active=external_active,

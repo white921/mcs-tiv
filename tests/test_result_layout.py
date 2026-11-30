@@ -4,6 +4,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +12,11 @@ SPEC = importlib.util.spec_from_file_location(
     "run_thesis_batch", ROOT / "scripts" / "run_thesis_batch.py")
 RUNNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RUNNER)
+QUEUE_SPEC = importlib.util.spec_from_file_location(
+    "run_lambda_shared_queue",
+    ROOT / "scripts" / "run_lambda_shared_queue.py")
+QUEUE = importlib.util.module_from_spec(QUEUE_SPEC)
+QUEUE_SPEC.loader.exec_module(QUEUE)
 
 
 class ResultLayoutTests(unittest.TestCase):
@@ -135,6 +141,21 @@ class ResultLayoutTests(unittest.TestCase):
         args = self.args(prediction_event_trace=False)
 
         self.assertFalse(args.prediction_event_trace)
+
+    def test_shared_queue_forwards_ablation_switches(self):
+        queue_args = SimpleNamespace(
+            sumo_home=Path("/sumo"), python=Path("/python"), duration=600,
+            fixed_input_override="fixed_inputs/seed-{seed}.jsonl",
+            eval7_flows=[1000, 1000])
+        runner = SimpleNamespace(
+            git_metadata=lambda: {"commit": "abc", "dirty": False})
+
+        args = QUEUE.base_args(
+            queue_args, runner, Path("/output"), 0.4, "sqrt-followers",
+            follower_model="idm", agreement_commit_revalidation=True)
+
+        self.assertEqual(args.deceleration_follower_model, "idm")
+        self.assertTrue(args.agreement_commit_revalidation)
 
 
 if __name__ == "__main__":
