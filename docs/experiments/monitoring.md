@@ -7,6 +7,9 @@
 ## 監視基盤
 
 1. 実行開始後、現在のCodexスレッドに紐づくheartbeat automationを作成または更新する。
+   heartbeatツールが利用可能でユーザーが指定している場合、製品・sleep・単発ジョブの
+   制約を理由に利用不可とは扱わない。standaloneの定期ジョブと、現在のチャットに紐づく
+   thread heartbeatを混同しない。
 2. 前景ターンをshellの`sleep`や連続pollで占有しない。
 3. 各heartbeatは必ずUbuntuへSSHし、実状態を読み直す。過去の会話、ローカル記憶、
    前回heartbeatの値だけから状態を推測しない。
