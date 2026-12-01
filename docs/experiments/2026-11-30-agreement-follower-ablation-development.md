@@ -1,8 +1,9 @@
 # 合意完了時再判定・後続車モデル 2×2 development
 
 - 台帳ID: `2026-11-30-agreement-follower-ablation-development`
-- 状態: `planned`
-- 待機条件: 先行20 runがすべて投入済みになった後、空きslotへ追加
+- 状態: `running`
+- 進捗: A/B/Cは完了・監査済み、Dを実行中
+- queue条件: 先行20 runの投入を優先し、空きslotへ順次追加
 - 分類: `diagnostic`
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -68,14 +69,14 @@ queueは条件A→B→C→D、各条件内はseed 33→42の順で投入する�
 15 slotを先行出力と共有し、先行runの完了で空いたslotへ順次投入する。
 先行または新規runの失敗、source変更、15 SUMO超過を検出した場合は未投入分を中止する。
 
-## 出力予定
+## 出力
 
 - `results/runs/agreement-follower-a-legacy-no-revalidation-development-20261130`
 - `results/runs/agreement-follower-b-legacy-revalidation-development-20261130`
 - `results/runs/agreement-follower-c-idm-no-revalidation-development-20261130`
 - `results/runs/agreement-follower-d-idm-revalidation-development-20261130`
 
-smoke rawは正式batch成功まで次に保持し、成功後に削除する。
+smoke rawは各条件の正式batch成功まで次に保持し、成功後に削除する。
 
 `/media/yamada/UbuntuData/home-yamada/Documents/卒業研究/mcs-tiv-smoke-artifacts/20261130-agreement-follower-ablation`
 
@@ -89,7 +90,32 @@ smoke rawは正式batch成功まで次に保持し、成功後に削除する。
 
 ## 結果
 
-未実行。2026-11-30 18:52 JSTに登録した初回unitは、先行20 run全部の完了待ちに
+2026-11-30 18:52 JSTに登録した初回unitは、先行20 run全部の完了待ちに
 なっていたため取消した。取消時点で新規runは0、先行SUMOは15本のままである。
 先行20 runの投入順を完全に優先しつつ、完了待ちにしない共有queueに置き換えた。
-20:59 JSTの登録直後は先行19/20タスクが投入済み、SUMO 15本、新規run 0である。
+20:59 JSTの登録直後は先行19/20タスクが投入済み、SUMO 15本、新規run 0だった。
+
+2026-12-01 15:10 JST時点で、A/B/Cは各10/10、Dは7/10が終了し、Dの残り3本を
+実行中である。A/B/Cの30 runは終了コード、source commit・clean状態、lambda、
+固定入力、Python/SUMO版、600秒到達、必須artifact、物理衝突を監査し、すべて合格した。
+物理衝突は3条件とも0件だった。
+
+| 条件 | 全車速度 [m/s] | 停止 [s] | 流出 | Accept率 | 状態 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A | 4.6000 | 3559.45 | 229.2 | 41.64% | 10/10・監査済み |
+| B | 4.5720 | 3557.93 | 231.2 | 41.05% | 10/10・監査済み |
+| C | 4.4367 | 4368.74 | 225.1 | 44.82% | 10/10・監査済み |
+| D | 未集計 | 未集計 | 未集計 | 未集計 | 7/10・実行中 |
+
+現時点ではDが未完了なので、主効果・相互作用・採否は判定しない。
+
+### 完了済み条件の後始末
+
+A/B/Cは各runの再生成可能な`source/`複製を削除し、条件別
+`diagnostic-summary.json`、run別`diagnostic-run-summary.json`、
+`retention-audit.json`、条件別`post-run-audit.json`を生成した。
+compact metrics、減速・TIV監査、物理衝突記録、stdout/stderrは保持している。
+`post-run-audit.json`は3条件とも`ok: true`である。
+
+A/B/Cのsmoke rawは正式run成功後に削除した。Dのsmoke rawと全runの`source/`は、
+Dの完了監査が終わるまで保持する。

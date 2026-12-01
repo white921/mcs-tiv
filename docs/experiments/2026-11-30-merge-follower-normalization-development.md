@@ -1,7 +1,8 @@
 # 合流シナリオ専用・後続車影響正規化development
 
 - 台帳ID: `2026-11-30-merge-follower-normalization-development`
-- 状態: `running`（初回起動はincomplete、再利用付きv2を実行中）
+- 状態: `completed`
+- 実行経過: 初回起動はincomplete、再利用付きv2は20/20完了
 - 分類: `diagnostic`（方式選定用development screening）
 - 対象: Eval.7合流、合流側1000／本線側1000 veh/h
 
@@ -173,5 +174,30 @@ smokeは3方式とも`exit_code=0`、`source_unchanged=true`、固定入力SHA-2
 その後、正規化凸結合式は導入時から各項・結合marginとも`[-1, 1]`であり、`[0, 1]`は
 lambdaの定義域だったことを再確認した。ユーザー確認により符号付き`[-1, 1]`を維持する。
 この初回未完了出力は再利用せず、既存成功runの再利用と新規20 runで比較をやり直す。
-v2の20 runは現在実行中であり、性能値と採否は完了監査後に追記する。
+v2の20 runは2026-12-01に20/20完了した。終了コード、source commit・clean状態、
+lambda、固定入力、Python/SUMO版、600秒到達、必須artifact、物理衝突を監査し、
+全runが合格した。物理衝突は0件だった。
+
+| 正規化方式 | lambda | 全車速度 [m/s] | 停止 [s] | 流出 | Accept率 | 最悪seed速度 [m/s] |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `maximum-followers` | 0.525 | **4.7192** | **3282.80** | **232.1** | 42.85% | **4.3724** |
+| `sqrt-followers` | 0.4663214829 | 4.6000 | 3559.45 | 229.2 | 41.64% | 3.9702 |
+| `mean-followers` | 0.4085603113 | 4.4353 | 3954.03 | 224.9 | 40.98% | 3.7872 |
+
+`maximum-followers`は既存の監査済み10 run、後二方式は今回の新規20 runである。
+同じseed・固定入力における点推定では現行`maximum-followers`が主指標の全車速度、
+停止、流出、最悪seedで名目上最良だった。平方根型は平均型より良好だったが、現行式を
+上回らなかった。このseed集合は方式開発に使用済みなので、一般的優越性は主張しない。
+
+### 後始末
+
+新規20 runは各runの再生成可能な`source/`複製を削除し、条件別
+`diagnostic-summary.json`、run別`diagnostic-run-summary.json`、
+`retention-audit.json`、条件別`post-run-audit.json`を生成した。
+compact metrics、減速・TIV監査、物理衝突記録、stdout/stderrは保持している。
+両条件の`post-run-audit.json`は`ok: true`である。
+
+正式run成功後、正規化比較のsmoke rawは削除した。初回停止分は失敗原因の証拠として
+`mcs-tiv-incomplete-artifacts/20261130-merge-follower-normalization-signed-range`に保持し、
+正式結果には使用しない。
 
