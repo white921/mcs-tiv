@@ -781,6 +781,7 @@ def main():
         "duration_s": args.duration,
         "stop_time_s": args.stop_time,
         "workers": args.workers,
+        "merge_top_five": args.merge_top_five,
         "diagnostic_traces": bool(args.diagnostic_traces),
         "checkpoint_interval_s": args.checkpoint_interval,
         "git": args.run_git_metadata,

@@ -30,6 +30,7 @@ def prepare_sender(vehicle):
     for path in vehicle.desiredPaths:
         collisions, _ = vehicle.checkPathCollision(path, vehicle.receivedPaths, s_type="planned")
         if not collisions:
+            path.negotiationID = []
             path.type = "planned"
             vehicle.plannedPath = path
             vehicle.desiredPaths = None
