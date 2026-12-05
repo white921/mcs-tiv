@@ -28,6 +28,7 @@ import deceleration_prediction
 import decision_oracle
 import mcs_checkpoint
 import thesis_tiv
+import merge_top_five
 
 # we need to import python modules from the $SUMO_HOME/tools directory
 # If the the environment variable SUMO_HOME is not set, try to locate the python modules relative to this script
@@ -379,6 +380,10 @@ def run(alpha='0.0', inflow_0=750, inflow_1=750, quiet=False, save_statistics=Tr
         central_path_server.append(stonePath)
         
 
+        if merge_top_five.ENABLED:
+            central_path_server = merge_top_five.resolve_frame(
+                vehicle_instance, running_list, central_path_server, ob, traci, thesis_tiv)
+
         print([i.pathID for i in central_path_server])
         print([i.type for i in central_path_server])
         #CAV各車両の動作
@@ -414,7 +419,9 @@ def run(alpha='0.0', inflow_0=750, inflow_1=750, quiet=False, save_statistics=Tr
                 
             #自車両の希望経路が他車両の経路と衝突しないか判定
             collision_list_desired = []
-            if ins.desiredPaths:
+            if ins.desiredPaths and merge_top_five.ENABLED:
+                merge_top_five.prepare_sender(ins)
+            elif ins.desiredPaths:
                 collision_list_desired, _ = ins.checkPathCollision(ins.desiredPaths[0], ins.receivedPaths, s_type="planned")
                 if collision_list_desired:
                     ins.desiredPaths[0].negotiationID = [i["collideID"] for i in collision_list_desired]

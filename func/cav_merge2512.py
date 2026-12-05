@@ -4,6 +4,7 @@ import sys
 import math
 import numpy as np
 import copy
+import merge_top_five
 import thesis_tiv
 import diagnostic_trace
 import thesis_baselines
@@ -299,6 +300,10 @@ class CAV:
             # print("gen desired len", len(path_candidates))
             if len(path_candidates) == 0:
                 self.desiredPaths = None
+                return
+
+            if merge_top_five.ENABLED:
+                merge_top_five.start_offers(self, path_candidates)
                 return
 
             #コスト関数が最小になるものを選定

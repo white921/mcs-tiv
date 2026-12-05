@@ -587,6 +587,8 @@ def send_mcm(vehicle, server, traci):
             vehicle.plannedPath, vehicle.simTime, lane_context))
         vehicle.count_send_PT += 1
     for desired in vehicle.desiredPaths or []:
+        if getattr(desired, "offer_state", None) == "rejected":
+            continue
         conflicts, _ = vehicle.checkPathCollision(
             desired, vehicle.receivedPaths, s_type="planned")
         packet = transmitted_path(desired, vehicle.simTime, lane_context)
@@ -633,6 +635,9 @@ def judge_yield(vehicle, collisions, obstacles, traci, merge=False):
         vehicle.waitPath = None
     for collision in collisions:
         desired = collision["path"]
+        ranked_offer = merge and hasattr(desired, "offer_rank")
+        if ranked_offer and vehicle.id not in getattr(desired, "receiver_choices", {}):
+            continue
         if merge:
             if traci.vehicle.getLaneIndex(desired.vehID) == vehicle.lane:
                 continue
@@ -668,7 +673,10 @@ def judge_yield(vehicle, collisions, obstacles, traci, merge=False):
             continue
         diagnostic_trace.record_negotiation(
             vehicle, desired, "started", collision=collision)
-        alternatives = vehicle.generateAlterPath(collision, obstacles)
+        if ranked_offer:
+            alternatives = [desired.receiver_choices[vehicle.id]]
+        else:
+            alternatives = vehicle.generateAlterPath(collision, obstacles)
         if not alternatives:
             if reservation_activation:
                 _release_two_stage_reservation(

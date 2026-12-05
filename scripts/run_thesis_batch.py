@@ -386,6 +386,7 @@ def run_task(task, args):
                PYTHONPATH=str(sumo_home / "tools"),
                MPLBACKEND="Agg", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
                MCS_TIV_IMPLEMENTATION="thesis",
+               MCS_MERGE_TOP_FIVE="1" if args.merge_top_five else "0",
                MCS_DECELERATION_MODE=("active" if args.deceleration_active else "off"),
                MCS_DECELERATION_CONVEX_LAMBDA=str(
                    args.deceleration_convex_lambda
@@ -499,6 +500,7 @@ def run_task(task, args):
                 "new_conflicting_sender", "fresh_alternative_infeasible"],
         },
         "deceleration_prediction": deceleration_prediction_manifest(args),
+        "merge_top_five": args.merge_top_five,
         "diagnostic_traces_requested": args.diagnostic_traces,
         "diagnostic_traces_enabled": bool(args.diagnostic_traces),
         "vehicle_state_trace_enabled": bool(args.diagnostic_traces and supports_replay_checkpoint),
@@ -608,6 +610,8 @@ def main():
         "--fixed-input-override",
         help=("repository-relative fixed input path; {seed} may be used for "
               "a multi-seed controlled scenario"))
+    parser.add_argument("--merge-top-five", action="store_true",
+                        help="Eval.7 ranked sender and yielding candidates (up to five each)")
     parser.add_argument("--deceleration-active", action="store_true",
                         help="use the proposed deceleration-propagation rule")
     parser.add_argument(
@@ -632,6 +636,9 @@ def main():
     parser.add_argument("--resume-checkpoint", type=Path,
                         help="resume one Eval.3/5/7 task from a paired checkpoint")
     args = parser.parse_args()
+    if args.merge_top_five and (args.cases != ["eval7"] or not args.deceleration_active
+            or args.agreement_lease_seconds or args.two_stage_merge_negotiation):
+        parser.error("--merge-top-five requires Eval.7 active prediction with standard agreement")
     if args.workers < 1:
         parser.error("--workers must be positive")
     if args.seeds_per_case is not None and args.seeds_per_case < 1:
