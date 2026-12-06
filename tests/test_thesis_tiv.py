@@ -354,6 +354,20 @@ class ThesisTIVTests(unittest.TestCase):
         self.assertIsNone(v.alter_straight_path)
         api.vehicle.getAllowedSpeed.assert_called_once_with("2")
 
+    def test_ranked_winner_does_not_start_twice_in_judge_yield(self):
+        v, desired, collisions = self.decision()
+        v.lane = 1
+        api = traci()
+        api.vehicle.getLaneIndex.return_value = 0
+        desired.offer_rank = 2
+        desired.receiver_choices = {v.id: path(v.id, "alter")}
+        v.selectBestPath = lambda paths: (None, paths[0])
+        with patch.object(tiv.diagnostic_trace, "record_negotiation") as events:
+            tiv.judge_yield(v, collisions, [], api, merge=True)
+        names = [call.args[2] for call in events.call_args_list]
+        self.assertIn("decision", names)
+        self.assertNotIn("started", names)
+
     def test_no_alternative_rejects_before_tiv(self):
         v, _, collisions = self.decision()
         v.generateAlterPath.return_value = []

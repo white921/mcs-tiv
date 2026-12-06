@@ -671,11 +671,12 @@ def judge_yield(vehicle, collisions, obstacles, traci, merge=False):
                 vehicle, desired, "suppressed", reason="decision_locked",
                 collision=collision)
             continue
-        diagnostic_trace.record_negotiation(
-            vehicle, desired, "started", collision=collision)
         if ranked_offer:
+            # receiver_vote already recorded the start for this receiver and offer.
             alternatives = [desired.receiver_choices[vehicle.id]]
         else:
+            diagnostic_trace.record_negotiation(
+                vehicle, desired, "started", collision=collision)
             alternatives = vehicle.generateAlterPath(collision, obstacles)
         if not alternatives:
             if reservation_activation:

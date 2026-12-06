@@ -51,6 +51,9 @@ def receiver_vote(vehicle, packet, obstacles, traci, tiv):
     hits, _ = vehicle.checkPathCollision(vehicle.plannedPath, [packet], s_type="desired")
     if not hits:
         return None
+    # Match judge_yield: one start per receiver and conflicting offer, before
+    # evaluating alternatives, even if the attempt is rejected or deferred.
+    diagnostic_trace.record_negotiation(vehicle, packet, "started", collision=hits[0])
     sent = packet.tiv_by_receiver.get(vehicle.id)
     if not sent or not sent.get("region"):
         return None
