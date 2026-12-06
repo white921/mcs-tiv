@@ -86,8 +86,9 @@ def base_args(args, runner, output, lambda_value):
         agreement_lease_seconds=0.0,
         merge_negotiation_lead_seconds=0.0,
         two_stage_merge_negotiation=False,
-        diagnostic_traces=False,
-        checkpoint_interval=0.0,
+        merge_top_five=args.merge_top_five,
+        diagnostic_traces=args.diagnostic_traces,
+        checkpoint_interval=args.checkpoint_interval,
         python=str(args.python),
         duration=args.duration,
         bus_allocation="fixed",
@@ -136,8 +137,9 @@ def candidate_manifest(args, context, started_at):
             "machine_wide_limit": args.slots,
             "orchestration_log": "orchestration.jsonl",
         },
-        "diagnostic_traces": False,
-        "checkpoint_interval_s": 0.0,
+        "merge_top_five": method_args.merge_top_five,
+        "diagnostic_traces": method_args.diagnostic_traces,
+        "checkpoint_interval_s": method_args.checkpoint_interval,
         "git": method_args.run_git_metadata,
     }
 
@@ -238,7 +240,14 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+", required=True)
     parser.add_argument("--duration", type=float, default=600.0)
     parser.add_argument("--slots", type=int, default=15)
+    parser.add_argument("--merge-top-five", action="store_true")
+    parser.add_argument("--diagnostic-traces", action="store_true")
+    parser.add_argument("--checkpoint-interval", type=float, default=0.0)
+    parser.add_argument("--priority-order", action="store_true",
+                        help="Run candidates in the supplied priority order, allowing nonascending lambdas.")
     args = parser.parse_args()
+    if not args.checkpoint_interval >= 0:
+        parser.error("--checkpoint-interval must be nonnegative")
 
     if args.slots != 15:
         parser.error("this scheduler requires exactly 15 slots")
@@ -249,6 +258,7 @@ def main():
 
     parsed_candidates = []
     seen_tags = set()
+    seen_lambdas = set()
     previous_lambda = None
     for tag, lambda_text, root_text, run_name in args.candidate:
         lambda_value = float(lambda_text)
@@ -256,7 +266,10 @@ def main():
             parser.error(f"duplicate candidate tag: {tag}")
         if not 0 <= lambda_value <= 1:
             parser.error(f"lambda must be in [0,1]: {lambda_value}")
-        if previous_lambda is not None and lambda_value <= previous_lambda:
+        if lambda_value in seen_lambdas:
+            parser.error(f"duplicate lambda: {lambda_value}")
+        seen_lambdas.add(lambda_value)
+        if not args.priority_order and previous_lambda is not None and lambda_value <= previous_lambda:
             parser.error("candidates must be strictly increasing by lambda")
         root = Path(root_text).resolve()
         if not root.is_dir():
