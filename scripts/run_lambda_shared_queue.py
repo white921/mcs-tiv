@@ -181,7 +181,8 @@ def validate_preflight(args, contexts):
         runner_hashes.add(file_sha256(root / "scripts" / "run_thesis_batch.py"))
         runner = context["runner"]
         built = runner.build_tasks(
-            ["eval7"], seeds=args.seeds, eval7_flows=args.eval7_flows
+            ["eval7"], seeds=args.seeds, eval7_flows=args.eval7_flows,
+            allow_undocumented_seeds=args.fixed_input_override is not None,
         )
         if built != [("eval7", seed) for seed in args.seeds]:
             raise RuntimeError(f"unexpected task selection for lambda {tag}")
