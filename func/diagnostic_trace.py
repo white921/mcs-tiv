@@ -18,6 +18,7 @@ STATE_AUDIT = os.environ.get("MCS_VEHICLE_STATE_AUDIT")
 CONFLICT_AUDIT = os.environ.get("MCS_CONFLICT_AUDIT")
 NEGOTIATION_AUDIT = os.environ.get("MCS_NEGOTIATION_AUDIT")
 RUNTIME_AUDIT = os.environ.get("MCS_RUNTIME_AUDIT")
+RECEIVER_TIMING_AUDIT = os.environ.get("MCS_RECEIVER_TIMING_AUDIT")
 
 _STREAMS = {}
 _WRITES = {}
@@ -26,7 +27,7 @@ _WRITES = {}
 def initialize():
     """Create every configured trace file, including zero-event streams."""
     for destination in (STATE_AUDIT, CONFLICT_AUDIT, NEGOTIATION_AUDIT,
-                        RUNTIME_AUDIT):
+                        RUNTIME_AUDIT, RECEIVER_TIMING_AUDIT):
         if not destination or destination in _STREAMS:
             continue
         path = Path(destination)
@@ -242,6 +243,15 @@ def record_runtime(sim_time, phase_seconds, vehicle_count, total_seconds):
         "total_seconds": float(total_seconds),
         "phase_seconds": {name: float(value) for name, value in phase_seconds.items()},
     })
+
+
+def record_receiver_timings(sim_time, timings):
+    """One row per receiver and frame with at least one started vote."""
+    for receiver_id, (count, total_ns) in timings.items():
+        _write(RECEIVER_TIMING_AUDIT, {
+            "sim_time": sim_time, "receiver_id": str(receiver_id),
+            "started_count": count, "decision_wall_ms": total_ns / 1_000_000,
+        })
 
 
 def close():

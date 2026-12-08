@@ -69,6 +69,7 @@ CONTROLLED_MCS_ENV = {
     "MCS_PRIORITY_HOLD_PROGRESS_TIMEOUT",
     "MCS_PRIORITY_HOLD_QUEUE_GROWTH_LIMIT",
     "MCS_RUNTIME_AUDIT",
+    "MCS_RECEIVER_TIMING_AUDIT",
     "MCS_ORACLE_BOUNDARY_AUDIT",
     "MCS_ORACLE_EXPECTED_FINGERPRINT",
     "MCS_ORACLE_FORCE_DECISION",
@@ -401,6 +402,8 @@ def run_task(task, args):
                MCS_PHYSICAL_COLLISION_AUDIT=str(
                    destination / "physical-collisions.jsonl"),
                MCS_PREDICTION_EVENT_AUDIT=str(destination / "prediction-events.jsonl"))
+    if args.merge_top_five:
+        env["MCS_RECEIVER_TIMING_AUDIT"] = str(destination / "receiver-timing.jsonl")
     if args.diagnostic_traces:
         env.update(
             MCS_NEGOTIATION_AUDIT=str(destination / "negotiations.jsonl"),
@@ -558,6 +561,8 @@ def run_task(task, args):
                     conflict_audit_written=(destination / "conflicts.jsonl").is_file(),
                     negotiation_audit_written=(destination / "negotiations.jsonl").is_file(),
                     runtime_audit_written=(destination / "runtime.jsonl").is_file())
+    if args.merge_top_five:
+        manifest["receiver_timing_written"] = (destination / "receiver-timing.jsonl").is_file()
     manifest["fcd_written"] = (destination / "fcd.xml.gz").is_file()
     checkpoint_root = destination / "checkpoints"
     manifest["checkpoints_written"] = (
@@ -611,7 +616,8 @@ def main():
         help=("repository-relative fixed input path; {seed} may be used for "
               "a multi-seed controlled scenario"))
     parser.add_argument("--merge-top-five", action="store_true",
-                        help="Eval.7 ranked sender and yielding candidates (up to five each)")
+                        help="Eval.7 ranked sender and yielding candidates (up to five each); "
+                             "writes per-receiver decision time to receiver-timing.jsonl")
     parser.add_argument("--deceleration-active", action="store_true",
                         help="use the proposed deceleration-propagation rule")
     parser.add_argument(

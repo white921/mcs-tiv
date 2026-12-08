@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -66,10 +67,13 @@ class DiagnosticTraceTests(unittest.TestCase):
         diagnostic_trace.close()
         self.temp = tempfile.TemporaryDirectory()
         directory = Path(self.temp.name)
-        diagnostic_trace.STATE_AUDIT = str(directory / "states.jsonl")
-        diagnostic_trace.CONFLICT_AUDIT = str(directory / "conflicts.jsonl")
-        diagnostic_trace.NEGOTIATION_AUDIT = str(directory / "negotiations.jsonl")
-        diagnostic_trace.RUNTIME_AUDIT = str(directory / "runtime.jsonl")
+        paths = patch.multiple(diagnostic_trace,
+                               STATE_AUDIT=str(directory / "states.jsonl"),
+                               CONFLICT_AUDIT=str(directory / "conflicts.jsonl"),
+                               NEGOTIATION_AUDIT=str(directory / "negotiations.jsonl"),
+                               RUNTIME_AUDIT=str(directory / "runtime.jsonl"))
+        paths.start()
+        self.addCleanup(paths.stop)
         self.directory = directory
 
     def tearDown(self):
