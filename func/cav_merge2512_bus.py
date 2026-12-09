@@ -904,8 +904,17 @@ class CAV_bus:
             path_candidates = generate_frenet_frame(objects=ob, c_s=self.pos_x, c_s_d=self.speed, c_s_dd=self.accel, c_d=self.pos_y,\
                                                 target_speed=maxSpeed, mode="free", route=self.route, center_lines=[center_lines[self.lane]], simTime=self.simTime, vehInstance=self)
             
-            if self.leadPath:
-                _, path_candidates = self.checkPathCollision(self.leadPath, path_candidates)
+            if self.leadPath and path_candidates:
+                collision_path = self.leadPath
+                if self.simTime not in collision_path.t:
+                    # A cached leader plan can expire before free-path replanning.
+                    collision_path = next((path for path in self.receivedPaths
+                                           if path.vehID == self.leader and path.type == "planned"
+                                           and self.simTime in path.t), None)
+                if collision_path is None:
+                    path_candidates = []  # Use the emergency stop below.
+                else:
+                    _, path_candidates = self.checkPathCollision(collision_path, path_candidates)
             
             if len(path_candidates) > 0:
                 pass
