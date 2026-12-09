@@ -89,3 +89,19 @@
 提案手法からALWを引いた対応差は平均+2.460 m/s（10組中10組で上昇、対応bootstrap 95%区間 +2.233〜+2.645 m/s）。ALWの判断開始は計0件。10アーカイブのSHA・サイズ、全内容の原本照合、展開したruntimeログのSHA・行数・最終秒、各10 checkpoint、入力・保存ソース・版・安全指標を検証した。
 
 [seed別比較](../../results/runs/eval3-r500-alw-s13-22/paired-comparison.json)・[比較図](../../results/runs/eval3-r500-alw-s13-22/paired-speed.png)・[保存照合記録](../../results/runs/eval3-r500-alw-s13-22/seed-audit.json)。
+
+## T字路・各方向500台/時・ACTの確定結果
+
+各方式は固定入力SHAの一致したseed 13–22、600秒の10試行。各速度はseed等重み平均。
+
+| 方式 | 全車速度 (m/s) | 乗用車 (m/s) | バス (m/s) | 物理衝突合計 |
+|---|---:|---:|---:|---:|
+| 提案手法 | 6.487 | 6.626 | 6.102 | 0 |
+| 山下TIVtep | 5.741 | 5.790 | 5.603 | 0 |
+| UTF | 4.714 | 4.791 | 4.501 | 0 |
+| ALW | 4.027 | 4.049 | 3.962 | 0 |
+| ACT | 4.384 | 4.396 | 4.356 | 0 |
+
+提案手法からACTを引いた対応差は平均+2.103 m/s（10組中10組で上昇、対応bootstrap 95%区間 +1.766〜+2.463 m/s）。ACTの判断開始は計0件。10アーカイブのSHA・サイズ、全内容の原本照合、展開したruntimeログのSHA・行数・最終秒、各10 checkpoint、入力・保存ソース・版・安全指標を検証した。
+
+[seed別比較](../../results/runs/eval3-r500-act-s13-22/paired-comparison.json)・[比較図](../../results/runs/eval3-r500-act-s13-22/paired-speed.png)・[保存照合記録](../../results/runs/eval3-r500-act-s13-22/seed-audit.json)。
