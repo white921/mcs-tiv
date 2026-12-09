@@ -29,3 +29,18 @@
 提案手法からUTFを引いた対応差は平均+0.638 m/s（10組中9組で上昇、対応bootstrap 95%区間 +0.406〜+0.856 m/s）。UTFの判断開始は計0件。10アーカイブのSHA・サイズ、全内容の原本照合、展開したruntimeログのSHA・行数・最終秒、各10 checkpoint、入力・保存ソース・版・安全指標を検証した。
 
 [seed別比較](../../results/runs/eval3-r400-utf-s13-22/paired-comparison.json)・[比較図](../../results/runs/eval3-r400-utf-s13-22/paired-speed.png)・[保存照合記録](../../results/runs/eval3-r400-utf-s13-22/seed-audit.json)。
+
+## T字路・各方向400台/時・ACTの確定結果
+
+各方式は固定入力SHAの一致したseed 13–22、600秒の10試行。各速度はseed等重み平均。
+
+| 方式 | 全車速度 (m/s) | 乗用車 (m/s) | バス (m/s) | 物理衝突合計 |
+|---|---:|---:|---:|---:|
+| 提案手法 | 7.526 | 7.741 | 6.958 | 0 |
+| 山下TIVtep | 7.148 | 7.328 | 6.669 | 0 |
+| UTF | 6.888 | 7.092 | 6.352 | 0 |
+| ACT | 6.351 | 6.496 | 5.967 | 0 |
+
+提案手法からACTを引いた対応差は平均+1.175 m/s（10組中10組で上昇、対応bootstrap 95%区間 +0.929〜+1.440 m/s）。ACTの判断開始は計0件。10アーカイブのSHA・サイズ、全内容の原本照合、展開したruntimeログのSHA・行数・最終秒、各10 checkpoint、入力・保存ソース・版・安全指標を検証した。
+
+[seed別比較](../../results/runs/eval3-r400-act-s13-22/paired-comparison.json)・[比較図](../../results/runs/eval3-r400-act-s13-22/paired-speed.png)・[保存照合記録](../../results/runs/eval3-r400-act-s13-22/seed-audit.json)。
