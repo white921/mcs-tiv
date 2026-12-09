@@ -1,0 +1,53 @@
+{
+  "groups": {
+    "car": {
+      "samples": 54034,
+      "speed_sum": 413775.31461860007,
+      "distance_m": 41377.53146185633,
+      "hard_brake_time_s": 29.200000000000145,
+      "stop_time_s": 103.79999999999838,
+      "reference_speed_sum": 750532.260000618,
+      "free_flow_shortfall_m": 33675.69453814413,
+      "net_free_flow_distance_delta_m": -33675.69453814413,
+      "mean_speed_mps": 7.657684321327314,
+      "mean_reference_speed_mps": 13.890000000011437
+    },
+    "bus": {
+      "samples": 20219,
+      "speed_sum": 142105.9035678337,
+      "distance_m": 14210.590356784598,
+      "hard_brake_time_s": 1.4000000000000001,
+      "stop_time_s": 8.599999999999985,
+      "reference_speed_sum": 224633.08999988867,
+      "free_flow_shortfall_m": 8252.718643216425,
+      "net_free_flow_distance_delta_m": -8252.718643216425,
+      "mean_speed_mps": 7.028334911114976,
+      "mean_reference_speed_mps": 11.109999999994495
+    }
+  },
+  "physical_safety": {
+    "measurement_source": "SUMO TraCI simulation.getCollisions and simulation.getCollidingVehiclesIDList",
+    "controller_conflicts_are_excluded": true,
+    "steps_observed": 6000,
+    "last_observed_time_s": 600.0,
+    "steps_with_collisions": 0,
+    "unique_collision_episodes": 0,
+    "collision_pair_time_s": 0.0,
+    "colliding_vehicle_time_s": 0.0,
+    "collision_frames_written": 0,
+    "physical_collision_free": true
+  },
+  "counts": {
+    "sumo_safety_steps_observed": 6000,
+    "sumo_safety_last_time_s": 600.0,
+    "prediction_windows": 78,
+    "prediction_windows_partial_at_simulation_end": 4
+  },
+  "thresholds": {
+    "hard_brake_mps2": -3.0,
+    "stop_speed_mps": 0.1,
+    "free_flow_reference": "SUMO allowed speed per vehicle and time step",
+    "fallback_car_mps": 13.89,
+    "fallback_bus_mps": 11.11
+  }
+}
