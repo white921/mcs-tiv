@@ -1,0 +1,693 @@
+diff --git a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py
+index fdff28d..ae36c5c 100644
+--- a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py
++++ b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py
+@@ -295,6 +295,7 @@ def calc_frenet_paths_following(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_p
+ 
+ @__import__("vote_probe").phase
+ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos, target_speed, duration):
++    import vote_probe
+     frenet_paths = []
+     target_acc = 0
+ 
+@@ -303,19 +304,20 @@ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos,
+ 
+     for Ti in np.arange(duration+tau, duration+10+0.1, 1.0):
+         #横方向のモーションプランニング
+-        fp = FrenetPath()
+-        fp.convergeTime = Ti
++        with vote_probe.span("lateral_polynomial"):
++            fp = FrenetPath()
++            fp.convergeTime = Ti
+ 
+-        # 五元方程式              始点　　　　　　　　終点　　　
+-        lat_qp = QuinticPolynomial(c_d, c_d_d, c_d_dd, di, 0.0, 0.0, Ti)
++            # 五元方程式              始点　　　　　　　　終点　　　
++            lat_qp = QuinticPolynomial(c_d, c_d_d, c_d_dd, di, 0.0, 0.0, Ti)
+ 
+-        #経路内のタイムステップ
+-        fp.t = [round(t, 3) for t in np.arange(0.0, Ti+0.1, timeStep)]
+-        #各タイムステップの横方向の位置、速度、加速度、躍度
+-        fp.d = [round(lat_qp.calc_point(t), 3) for t in fp.t]
+-        fp.d_d = [lat_qp.calc_first_derivative(t) for t in fp.t]
+-        fp.d_dd = [lat_qp.calc_second_derivative(t) for t in fp.t]
+-        fp.d_ddd = [lat_qp.calc_third_derivative(t) for t in fp.t]
++            #経路内のタイムステップ
++            fp.t = [round(t, 3) for t in np.arange(0.0, Ti+0.1, timeStep)]
++            #各タイムステップの横方向の位置、速度、加速度、躍度
++            fp.d = [round(lat_qp.calc_point(t), 3) for t in fp.t]
++            fp.d_d = [lat_qp.calc_first_derivative(t) for t in fp.t]
++            fp.d_dd = [lat_qp.calc_second_derivative(t) for t in fp.t]
++            fp.d_ddd = [lat_qp.calc_third_derivative(t) for t in fp.t]
+ 
+         #縦方向のモーションプランニング (目標速度での走行を目指す場合)
+         #目的速度を変化させる
+@@ -324,29 +326,33 @@ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos,
+ 
+         tp = target_pos
+         for tv in tvlist:
+-            tfp = copy.deepcopy(fp)
++            with vote_probe.span("copy_candidate"):
++                tfp = copy.deepcopy(fp)
+ 
+             #五元方程式               始点　　　　　　　　終点　　　
+-            lon_qp = QuinticPolynomial(c_s, c_s_d, c_s_dd, tp, tv, target_acc, Ti)
++            with vote_probe.span("longitudinal_polynomial"):
++                lon_qp = QuinticPolynomial(c_s, c_s_d, c_s_dd, tp, tv, target_acc, Ti)
+ 
+-            #各タイムステップの縦方向の位置、速度、加速度、躍度
+-            tfp.s = [position(lon_qp.calc_point(t)) for t in fp.t]
+-            tfp.s_d = [round(lon_qp.calc_first_derivative(t), 3) for t in fp.t]
+-            tfp.s_dd = [lon_qp.calc_second_derivative(t) for t in fp.t]
+-            tfp.s_ddd = [lon_qp.calc_third_derivative(t) for t in fp.t]
++                #各タイムステップの縦方向の位置、速度、加速度、躍度
++                tfp.s = [position(lon_qp.calc_point(t)) for t in fp.t]
++                tfp.s_d = [round(lon_qp.calc_first_derivative(t), 3) for t in fp.t]
++                tfp.s_dd = [lon_qp.calc_second_derivative(t) for t in fp.t]
++                tfp.s_ddd = [lon_qp.calc_third_derivative(t) for t in fp.t]
+ 
+-            Jp = sum(np.power(tfp.d_ddd, 2))  # square of jerk
+-            Js = sum(np.power(tfp.s_ddd, 2))  # square of jerk
++            with vote_probe.span("trajectory_cost"):
++                Jp = sum(np.power(tfp.d_ddd, 2))  # square of jerk
++                Js = sum(np.power(tfp.s_ddd, 2))  # square of jerk
+ 
+-            #横方向のコスト　ジャークの自乗＋収束時間＋センターラインまでの距離自乗
+-            tfp.cd = K_J * Jp + K_T * Ti + K_D * tfp.d[-1] ** 2
+-            #縦方向のコスト　ジャークの自乗＋収束速度＋目的速度との差分自乗
+-            tfp.cv = K_J * Js + K_T * Ti + K_D * ((target_speed - tfp.s_d[-1]) ** 2)
+-            #コスト関数（横方向コストと縦方向コストの和）
+-            tfp.cf = K_LAT * tfp.cd + K_LON * tfp.cv
++                #横方向のコスト　ジャークの自乗＋収束時間＋センターラインまでの距離自乗
++                tfp.cd = K_J * Jp + K_T * Ti + K_D * tfp.d[-1] ** 2
++                #縦方向のコスト　ジャークの自乗＋収束速度＋目的速度との差分自乗
++                tfp.cv = K_J * Js + K_T * Ti + K_D * ((target_speed - tfp.s_d[-1]) ** 2)
++                #コスト関数（横方向コストと縦方向コストの和）
++                tfp.cf = K_LAT * tfp.cd + K_LON * tfp.cv
+ 
+             frenet_paths.append(tfp)
+ 
++    vote_probe.count("generated_paths", len(frenet_paths))
+     return frenet_paths
+ 
+ 
+@@ -519,6 +525,7 @@ def calc_global_paths(fplist, csp):
+     return fplist
+ 
+ 
++@__import__("vote_probe").phase
+ def check_collision(fp, ob):
+     for i in range(len(ob[:, 0])):
+         s = [abs(ix - ob[i, 0]) for ix in fp.s]
+diff --git a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py
+index 131d1d4..fc18501 100644
+--- a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py
++++ b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py
+@@ -295,6 +295,7 @@ def calc_frenet_paths_following(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_p
+ 
+ @__import__("vote_probe").phase
+ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos, target_speed, duration):
++    import vote_probe
+     frenet_paths = []
+     target_acc = 0
+ 
+@@ -303,19 +304,20 @@ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos,
+ 
+     for Ti in np.arange(duration+tau, duration+10+0.1, 1.0):
+         #横方向のモーションプランニング
+-        fp = FrenetPath()
+-        fp.convergeTime = Ti
++        with vote_probe.span("lateral_polynomial"):
++            fp = FrenetPath()
++            fp.convergeTime = Ti
+ 
+-        # 五元方程式              始点　　　　　　　　終点　　　
+-        lat_qp = QuinticPolynomial(c_d, c_d_d, c_d_dd, di, 0.0, 0.0, Ti)
++            # 五元方程式              始点　　　　　　　　終点　　　
++            lat_qp = QuinticPolynomial(c_d, c_d_d, c_d_dd, di, 0.0, 0.0, Ti)
+ 
+-        #経路内のタイムステップ
+-        fp.t = [round(t, 3) for t in np.arange(0.0, Ti+0.1, timeStep)]
+-        #各タイムステップの横方向の位置、速度、加速度、躍度
+-        fp.d = [round(lat_qp.calc_point(t), 3) for t in fp.t]
+-        fp.d_d = [lat_qp.calc_first_derivative(t) for t in fp.t]
+-        fp.d_dd = [lat_qp.calc_second_derivative(t) for t in fp.t]
+-        fp.d_ddd = [lat_qp.calc_third_derivative(t) for t in fp.t]
++            #経路内のタイムステップ
++            fp.t = [round(t, 3) for t in np.arange(0.0, Ti+0.1, timeStep)]
++            #各タイムステップの横方向の位置、速度、加速度、躍度
++            fp.d = [round(lat_qp.calc_point(t), 3) for t in fp.t]
++            fp.d_d = [lat_qp.calc_first_derivative(t) for t in fp.t]
++            fp.d_dd = [lat_qp.calc_second_derivative(t) for t in fp.t]
++            fp.d_ddd = [lat_qp.calc_third_derivative(t) for t in fp.t]
+ 
+         #縦方向のモーションプランニング (目標速度での走行を目指す場合)
+         #目的速度を変化させる
+@@ -324,29 +326,33 @@ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos,
+ 
+         tp = target_pos
+         for tv in tvlist:
+-            tfp = copy.deepcopy(fp)
++            with vote_probe.span("copy_candidate"):
++                tfp = copy.deepcopy(fp)
+ 
+             #五元方程式               始点　　　　　　　　終点　　　
+-            lon_qp = QuinticPolynomial(c_s, c_s_d, c_s_dd, tp, tv, target_acc, Ti)
++            with vote_probe.span("longitudinal_polynomial"):
++                lon_qp = QuinticPolynomial(c_s, c_s_d, c_s_dd, tp, tv, target_acc, Ti)
+ 
+-            #各タイムステップの縦方向の位置、速度、加速度、躍度
+-            tfp.s = [position(lon_qp.calc_point(t)) for t in fp.t]
+-            tfp.s_d = [round(lon_qp.calc_first_derivative(t), 3) for t in fp.t]
+-            tfp.s_dd = [lon_qp.calc_second_derivative(t) for t in fp.t]
+-            tfp.s_ddd = [lon_qp.calc_third_derivative(t) for t in fp.t]
++                #各タイムステップの縦方向の位置、速度、加速度、躍度
++                tfp.s = [position(lon_qp.calc_point(t)) for t in fp.t]
++                tfp.s_d = [round(lon_qp.calc_first_derivative(t), 3) for t in fp.t]
++                tfp.s_dd = [lon_qp.calc_second_derivative(t) for t in fp.t]
++                tfp.s_ddd = [lon_qp.calc_third_derivative(t) for t in fp.t]
+ 
+-            Jp = sum(np.power(tfp.d_ddd, 2))  # square of jerk
+-            Js = sum(np.power(tfp.s_ddd, 2))  # square of jerk
++            with vote_probe.span("trajectory_cost"):
++                Jp = sum(np.power(tfp.d_ddd, 2))  # square of jerk
++                Js = sum(np.power(tfp.s_ddd, 2))  # square of jerk
+ 
+-            #横方向のコスト　ジャークの自乗＋収束時間＋センターラインまでの距離自乗
+-            tfp.cd = K_J * Jp + K_T * Ti + K_D * tfp.d[-1] ** 2
+-            #縦方向のコスト　ジャークの自乗＋収束速度＋目的速度との差分自乗
+-            tfp.cv = K_J * Js + K_T * Ti + K_D * ((target_speed - tfp.s_d[-1]) ** 2)
+-            #コスト関数（横方向コストと縦方向コストの和）
+-            tfp.cf = K_LAT * tfp.cd + K_LON * tfp.cv
++                #横方向のコスト　ジャークの自乗＋収束時間＋センターラインまでの距離自乗
++                tfp.cd = K_J * Jp + K_T * Ti + K_D * tfp.d[-1] ** 2
++                #縦方向のコスト　ジャークの自乗＋収束速度＋目的速度との差分自乗
++                tfp.cv = K_J * Js + K_T * Ti + K_D * ((target_speed - tfp.s_d[-1]) ** 2)
++                #コスト関数（横方向コストと縦方向コストの和）
++                tfp.cf = K_LAT * tfp.cd + K_LON * tfp.cv
+ 
+             frenet_paths.append(tfp)
+ 
++    vote_probe.count("generated_paths", len(frenet_paths))
+     return frenet_paths
+ 
+ 
+@@ -519,6 +525,7 @@ def calc_global_paths(fplist, csp):
+     return fplist
+ 
+ 
++@__import__("vote_probe").phase
+ def check_collision(fp, ob):
+     for i in range(len(ob[:, 0])):
+         s = [abs(ix - ob[i, 0]) for ix in fp.s]
+diff --git a/func/cav_merge2512.py b/func/cav_merge2512.py
+index 3344599..5576dd3 100644
+--- a/func/cav_merge2512.py
++++ b/func/cav_merge2512.py
+@@ -966,7 +966,8 @@ class CAV:
+ 
+         # 代替経路がしっかりと希望経路との衝突を避けられているかを判定
+         _, alterPaths = self.checkPathCollision(collide_path, alterPaths)
+-        frontVeh = traci.vehicle.getLeader(self.id)
++        with __import__("vote_probe").span("query_leader_traci"):
++            frontVeh = traci.vehicle.getLeader(self.id)
+         print(self.id,"'s frontVeh : ", frontVeh)
+         if frontVeh:
+             leadPath = [path for path in self.receivedPaths if path.vehID == frontVeh[0] and path.type == "planned"]
+diff --git a/func/cav_merge2512_bus.py b/func/cav_merge2512_bus.py
+index 32f559f..bbfae6e 100644
+--- a/func/cav_merge2512_bus.py
++++ b/func/cav_merge2512_bus.py
+@@ -966,7 +966,8 @@ class CAV_bus:
+ 
+         # 代替経路がしっかりと希望経路との衝突を避けられているかを判定
+         _, alterPaths = self.checkPathCollision(collide_path, alterPaths)
+-        frontVeh = traci.vehicle.getLeader(self.id)
++        with __import__("vote_probe").span("query_leader_traci"):
++            frontVeh = traci.vehicle.getLeader(self.id)
+         print(self.id,"'s frontVeh : ", frontVeh)
+         if frontVeh:
+             leadPath = [path for path in self.receivedPaths if path.vehID == frontVeh[0] and path.type == "planned"]
+diff --git a/func/deceleration_prediction.py b/func/deceleration_prediction.py
+index 565504a..70fbad7 100644
+--- a/func/deceleration_prediction.py
++++ b/func/deceleration_prediction.py
+@@ -22,8 +22,12 @@ from deceleration_loss import (
+     normalized_convex_decision,
+ )
+ import evaluation_metrics
++import vote_probe
+ from trajectory_arrival import arrival_delay
+ 
++arrival_delay = vote_probe.phase(arrival_delay)
++normalized_convex_decision = vote_probe.phase(normalized_convex_decision)
++
+ DT = 0.1
+ HORIZON = 10.0
+ REPLAN_INTERVAL = 1.0
+@@ -108,6 +112,7 @@ def _value_at(times, values, moment):
+     return float(values[-1])
+ 
+ 
++@vote_probe.phase
+ def _profile(path, vehicle_id, now):
+     times = tuple(round(now + DT * index, 3) for index in range(101))
+     speeds = tuple(max(0.0, _value_at(path.t, path.s_d, moment)) for moment in times)
+@@ -167,6 +172,7 @@ def _sample_indices(path, now, step=5):
+     return sampled
+ 
+ 
++@vote_probe.phase
+ def _future_lane_convergence(leader, candidate, now):
+     """Return arrival times where different current lanes share a corridor.
+ 
+@@ -203,6 +209,7 @@ def _future_lane_convergence(leader, candidate, now):
+     return None if best is None else best[1:]
+ 
+ 
++@vote_probe.phase
+ def _latest_planned(receiver):
+     latest = {}
+     for path in receiver.receivedPaths:
+@@ -294,6 +301,8 @@ def _propagate_follower(vehicle_id, base, leader, gap):
+                 next_speed = max(0.0, current + planned_accel * DT)
+             current_gap = max(0.0, current_gap + (leader_speed - next_speed) * DT)
+             speeds.append(next_speed)
++    vote_probe.count("follower_speed_updates", len(speeds) - 1)
++    vote_probe.count("follower_replans", len(range(0, len(speeds) - 1, REPLAN_STEPS)))
+     return SpeedProfile(vehicle_id, base.times, tuple(speeds))
+ 
+ 
+@@ -321,28 +330,31 @@ def _case_profiles(roots, candidates, now):
+ 
+ def _evaluate_detail(receiver, desired, alternative, now, conflict_region):
+     """Return the comparison and both case profiles for instrumentation."""
+-    sender_id, receiver_id = str(desired.vehID), str(receiver.id)
+-    candidates = _latest_planned(receiver)
+-    sender_planned = candidates.get(sender_id)
+-    if sender_planned is None:
+-        raise ValueError("sender planned trajectory is unavailable")
+-    receiver_planned = copy.deepcopy(receiver.plannedPath)
+-    receiver_alternative = copy.deepcopy(alternative)
+-    for path in (receiver_planned, receiver_alternative):
+-        for name, value in (
+-            ("lane_id", getattr(receiver, "lane_id", None)),
+-            ("lane_index", getattr(receiver, "lane", None)),
+-            ("lane_position", getattr(receiver, "lane_position", None)),
+-            ("road_id", getattr(receiver, "road", None)),
+-            ("allowed_speed_mps", getattr(receiver, "allowed_speed_mps", None)),
+-        ):
+-            if getattr(path, name, None) in (None, ""):
+-                setattr(path, name, value)
+-    candidates[receiver_id] = receiver_planned
+-    reject_roots = {sender_id: sender_planned, receiver_id: receiver_planned}
+-    accept_roots = {sender_id: desired, receiver_id: receiver_alternative}
+-    reject = _case_profiles(reject_roots, candidates, now)
+-    accept = _case_profiles(accept_roots, candidates, now)
++    with vote_probe.span("prepare_inputs"):
++        sender_id, receiver_id = str(desired.vehID), str(receiver.id)
++        candidates = _latest_planned(receiver)
++        sender_planned = candidates.get(sender_id)
++        if sender_planned is None:
++            raise ValueError("sender planned trajectory is unavailable")
++        receiver_planned = copy.deepcopy(receiver.plannedPath)
++        receiver_alternative = copy.deepcopy(alternative)
++        for path in (receiver_planned, receiver_alternative):
++            for name, value in (
++                ("lane_id", getattr(receiver, "lane_id", None)),
++                ("lane_index", getattr(receiver, "lane", None)),
++                ("lane_position", getattr(receiver, "lane_position", None)),
++                ("road_id", getattr(receiver, "road", None)),
++                ("allowed_speed_mps", getattr(receiver, "allowed_speed_mps", None)),
++            ):
++                if getattr(path, name, None) in (None, ""):
++                    setattr(path, name, value)
++        candidates[receiver_id] = receiver_planned
++        reject_roots = {sender_id: sender_planned, receiver_id: receiver_planned}
++        accept_roots = {sender_id: desired, receiver_id: receiver_alternative}
++    with vote_probe.span("reject_prediction"):
++        reject = _case_profiles(reject_roots, candidates, now)
++    with vote_probe.span("accept_prediction"):
++        accept = _case_profiles(accept_roots, candidates, now)
+ 
+     # Accepting and rejecting can legitimately affect different following
+     # queues.  Compare both cases over their union instead of dropping the
+@@ -350,75 +362,81 @@ def _evaluate_detail(receiver, desired, alternative, now, conflict_region):
+     # its transmitted planned profile in the other case.  This is the sparse
+     # equivalent of comparing every vehicle: vehicles outside the union are
+     # identical in both cases and therefore cancel from the decision margin.
+-    actor_ids = {sender_id, receiver_id}
+-    accept_follower_ids = set(accept) - actor_ids
+-    reject_follower_ids = set(reject) - actor_ids
+-    union_ids = set(accept) | set(reject)
+-    reference = {}
+-    for vehicle_id in union_ids:
+-        planned = candidates.get(vehicle_id)
+-        if planned is None:
+-            raise ValueError(
+-                "planned trajectory is unavailable for union vehicle " +
+-                vehicle_id)
+-        baseline = _profile(planned, vehicle_id, now)
+-        reference[vehicle_id] = baseline
+-        accept.setdefault(vehicle_id, baseline)
+-        reject.setdefault(vehicle_id, baseline)
+-
+-    if not isinstance(conflict_region, dict):
+-        raise ValueError("shared conflict region is unavailable")
+-    # Arrival time already evaluates the two negotiating actors directly.
+-    # The follower term is therefore restricted to other vehicles whose following
+-    # motion changes under Accept or Reject.  This avoids counting the sender
+-    # and receiver once in arrival priority and again in aggregate delay.
+-    follower_vehicle_ids = union_ids - actor_ids
+-    allowed_speeds = {}
+-    for vehicle_id in follower_vehicle_ids:
+-        value = getattr(candidates[vehicle_id], "allowed_speed_mps", None)
+-        if value is None:
+-            raise ValueError(
+-                "allowed speed is unavailable for vehicle " + vehicle_id)
+-        allowed_speeds[vehicle_id] = value
+-    result = normalized_convex_decision(
+-        {vehicle_id: accept[vehicle_id] for vehicle_id in follower_vehicle_ids},
+-        {vehicle_id: reject[vehicle_id] for vehicle_id in follower_vehicle_ids},
+-        allowed_speeds,
+-        request_arrival_s=arrival_delay(desired, conflict_region, now),
+-        receiver_arrival_s=arrival_delay(
+-            receiver_planned, conflict_region, now),
+-        convex_lambda=CONVEX_LAMBDA,
+-        horizon_s=HORIZON,
+-        maximum_followers=MAXIMUM_FOLLOWERS)
+-    terminal_speed_details = {
+-        vehicle_id: {
+-            "reference_terminal_mps": reference[vehicle_id].speeds[-1],
+-            "accept_terminal_mps": accept[vehicle_id].speeds[-1],
+-            "reject_terminal_mps": reject[vehicle_id].speeds[-1],
+-            "accept_minus_reject_mps": (
+-                accept[vehicle_id].speeds[-1] -
+-                reject[vehicle_id].speeds[-1]),
++    with vote_probe.span("align_vehicles"):
++        actor_ids = {sender_id, receiver_id}
++        accept_follower_ids = set(accept) - actor_ids
++        reject_follower_ids = set(reject) - actor_ids
++        union_ids = set(accept) | set(reject)
++        reference = {}
++        for vehicle_id in union_ids:
++            planned = candidates.get(vehicle_id)
++            if planned is None:
++                raise ValueError(
++                    "planned trajectory is unavailable for union vehicle " +
++                    vehicle_id)
++            baseline = _profile(planned, vehicle_id, now)
++            reference[vehicle_id] = baseline
++            accept.setdefault(vehicle_id, baseline)
++            reject.setdefault(vehicle_id, baseline)
++
++        if not isinstance(conflict_region, dict):
++            raise ValueError("shared conflict region is unavailable")
++        # Arrival time already evaluates the two negotiating actors directly.
++        # The follower term is therefore restricted to other vehicles whose following
++        # motion changes under Accept or Reject.  This avoids counting the sender
++        # and receiver once in arrival priority and again in aggregate delay.
++        follower_vehicle_ids = union_ids - actor_ids
++        allowed_speeds = {}
++        for vehicle_id in follower_vehicle_ids:
++            value = getattr(candidates[vehicle_id], "allowed_speed_mps", None)
++            if value is None:
++                raise ValueError(
++                    "allowed speed is unavailable for vehicle " + vehicle_id)
++            allowed_speeds[vehicle_id] = value
++    with vote_probe.span("score_with_arrivals"):
++        result = normalized_convex_decision(
++            {vehicle_id: accept[vehicle_id] for vehicle_id in follower_vehicle_ids},
++            {vehicle_id: reject[vehicle_id] for vehicle_id in follower_vehicle_ids},
++            allowed_speeds,
++            request_arrival_s=arrival_delay(desired, conflict_region, now),
++            receiver_arrival_s=arrival_delay(
++                receiver_planned, conflict_region, now),
++            convex_lambda=CONVEX_LAMBDA,
++            horizon_s=HORIZON,
++            maximum_followers=MAXIMUM_FOLLOWERS)
++    with vote_probe.span("format_result"):
++        terminal_speed_details = {
++            vehicle_id: {
++                "reference_terminal_mps": reference[vehicle_id].speeds[-1],
++                "accept_terminal_mps": accept[vehicle_id].speeds[-1],
++                "reject_terminal_mps": reject[vehicle_id].speeds[-1],
++                "accept_minus_reject_mps": (
++                    accept[vehicle_id].speeds[-1] -
++                    reject[vehicle_id].speeds[-1]),
++            }
++            for vehicle_id in sorted(follower_vehicle_ids)
+         }
+-        for vehicle_id in sorted(follower_vehicle_ids)
+-    }
+-    maximum_terminal_difference = max(
+-        (abs(item["accept_minus_reject_mps"])
+-         for item in terminal_speed_details.values()),
+-        default=0.0,
+-    )
+-    union_follower_ids = accept_follower_ids | reject_follower_ids
+-    result = {**result, "vehicle_ids": sorted(union_ids),
+-              "follower_vehicle_ids": sorted(follower_vehicle_ids),
+-              "excluded_follower_vehicle_ids": sorted(actor_ids),
+-              "accept_follower_ids": sorted(accept_follower_ids),
+-              "reject_follower_ids": sorted(reject_follower_ids),
+-              "union_follower_ids": sorted(union_follower_ids),
+-              "follower_count": len(union_follower_ids),
+-              "terminal_speed_details": terminal_speed_details,
+-              "maximum_accept_reject_terminal_speed_difference_mps": (
+-                  maximum_terminal_difference),
+-              "replan_interval_s": REPLAN_INTERVAL,
+-              "follower_replans": len(union_follower_ids) * int(HORIZON / REPLAN_INTERVAL)}
++        maximum_terminal_difference = max(
++            (abs(item["accept_minus_reject_mps"])
++             for item in terminal_speed_details.values()),
++            default=0.0,
++        )
++        union_follower_ids = accept_follower_ids | reject_follower_ids
++        result = {**result, "vehicle_ids": sorted(union_ids),
++                  "follower_vehicle_ids": sorted(follower_vehicle_ids),
++                  "excluded_follower_vehicle_ids": sorted(actor_ids),
++                  "accept_follower_ids": sorted(accept_follower_ids),
++                  "reject_follower_ids": sorted(reject_follower_ids),
++                  "union_follower_ids": sorted(union_follower_ids),
++                  "follower_count": len(union_follower_ids),
++                  "terminal_speed_details": terminal_speed_details,
++                  "maximum_accept_reject_terminal_speed_difference_mps": (
++                      maximum_terminal_difference),
++                  "replan_interval_s": REPLAN_INTERVAL,
++                  "follower_replans": len(union_follower_ids) * int(HORIZON / REPLAN_INTERVAL)}
++    vote_probe.count("union_followers", len(union_follower_ids))
++    vote_probe.count("accept_followers", len(accept_follower_ids))
++    vote_probe.count("reject_followers", len(reject_follower_ids))
+     return result, accept, reject
+ 
+ 
+diff --git a/func/merge_top_five.py b/func/merge_top_five.py
+index 693f3c5..4123009 100644
+--- a/func/merge_top_five.py
++++ b/func/merge_top_five.py
+@@ -1,7 +1,7 @@
+ """Ranked Eval.7 offers. Votes use the same received MCM frame for all options."""
+ import copy
+ import os
+-from time import perf_counter_ns
++from time import perf_counter_ns, thread_time_ns
+ import vote_probe
+ 
+ import deceleration_prediction as prediction
+@@ -45,31 +45,46 @@ def prepare_sender(vehicle):
+             path.negotiationID = sorted({c["collideID"] for c in collisions})
+ 
+ 
++def _screen_offer(vehicle, packet):
++    if (vehicle.status == "lanechange" or vehicle.pos_x > 300 or vehicle.lane != 1
++            or vehicle.isWaitAgree or not vehicle.plannedPath):
++        return "vehicle_state", None
++    if packet not in vehicle.receivedPaths:
++        return "packet_absent", None
++    hits, _ = vehicle.checkPathCollision(vehicle.plannedPath, [packet], s_type="desired")
++    return ("conflict", hits[0]) if hits else ("clear", None)
++
++
+ def receiver_vote(vehicle, packet, obstacles, traci, tiv, frame_timings=None):
+     """Time the response calculation once a conflicting offer reaches 'started'.
+ 
+     The total includes alternative generation and scoring, and excludes the
+     initial conflict check, the 'started' trace write and central aggregation.
+     """
+-    if (vehicle.status == "lanechange" or vehicle.pos_x > 300 or vehicle.lane != 1
+-            or vehicle.isWaitAgree or not vehicle.plannedPath):
+-        return None
+-    if packet not in vehicle.receivedPaths:
+-        return None
+-    hits, _ = vehicle.checkPathCollision(vehicle.plannedPath, [packet], s_type="desired")
+-    if not hits:
++    if frame_timings is None:
++        reason, collision = _screen_offer(vehicle, packet)
++    else:
++        cpu_start = thread_time_ns()
++        start = perf_counter_ns()
++        reason, collision = _screen_offer(vehicle, packet)
++        wall = perf_counter_ns() - start
++        cpu = thread_time_ns() - cpu_start
++        vote_probe.record_screen(vehicle, packet, reason, wall, cpu)
++    if reason != "conflict":
+         return None
+     # Match judge_yield: one start per receiver and conflicting offer, before
+     # evaluating alternatives, even if the attempt is rejected or deferred.
+-    diagnostic_trace.record_negotiation(vehicle, packet, "started", collision=hits[0])
++    diagnostic_trace.record_negotiation(vehicle, packet, "started", collision=collision)
+     if frame_timings is None:
+-        return evaluate_conflicting_offer(vehicle, packet, hits[0], obstacles, traci, tiv)
++        return evaluate_conflicting_offer(vehicle, packet, collision, obstacles, traci, tiv)
+ 
+     vote_probe.begin()
++    start_cpu = thread_time_ns()
+     start_ns = perf_counter_ns()
+-    vote = evaluate_conflicting_offer(vehicle, packet, hits[0], obstacles, traci, tiv)
++    vote = evaluate_conflicting_offer(vehicle, packet, collision, obstacles, traci, tiv)
+     elapsed_ns = perf_counter_ns() - start_ns
+-    vote_probe.finish(vehicle, packet, elapsed_ns)
++    elapsed_cpu = thread_time_ns() - start_cpu
++    vote_probe.finish(vehicle, packet, elapsed_ns, elapsed_cpu, vote is not None)
+     count, total_ns = frame_timings.get(vehicle.id, (0, 0))
+     frame_timings[vehicle.id] = count + 1, total_ns + elapsed_ns
+     return vote
+@@ -80,7 +95,10 @@ def evaluate_conflicting_offer(vehicle, packet, collision, obstacles, traci, tiv
+     if not sent or not sent.get("region"):
+         return None
+     alternatives = vehicle.generateAlterPath(collision, obstacles)
+-    eligible = ranked([p for p in alternatives if not p.isLaneChange], limit=YIELD_LIMIT)
++    with vote_probe.span("select_yield_candidate"):
++        eligible = ranked([p for p in alternatives if not p.isLaneChange], limit=YIELD_LIMIT)
++    vote_probe.count("alternatives_after_collision_checks", len(alternatives))
++    vote_probe.count("ranked_candidates", len(eligible))
+     for rank, path in enumerate(eligible, 1):
+         try:
+             result = prediction.evaluate(vehicle, packet, path, vehicle.simTime, sent["region"])
+@@ -88,9 +106,12 @@ def evaluate_conflicting_offer(vehicle, packet, collision, obstacles, traci, tiv
+         except (AttributeError, IndexError, TypeError, ValueError, ZeroDivisionError):
+             # Same fallback as judge_yield when the simple predictor cannot score.
+             try:
+-                score = tiv.score(vehicle, vehicle.plannedPath, sent["region"],
+-                                  traci.vehicle.getAllowedSpeed(vehicle.id),
+-                                  traci.vehicletype.getAccel(vehicle.typeID))
++                with vote_probe.span("fallback_traci"):
++                    allowed_speed = traci.vehicle.getAllowedSpeed(vehicle.id)
++                    max_accel = traci.vehicletype.getAccel(vehicle.typeID)
++                with vote_probe.span("fallback_tiv_score"):
++                    score = tiv.score(vehicle, vehicle.plannedPath, sent["region"],
++                                      allowed_speed, max_accel)
+             except ValueError:
+                 return None
+             accept = score["value"] >= sent["value"]
+diff --git a/func/vote_probe.py b/func/vote_probe.py
+index ea95bef..f3bde20 100644
+--- a/func/vote_probe.py
++++ b/func/vote_probe.py
+@@ -1,34 +1,91 @@
+-"""Single-process diagnostic. All file writes occur outside the official vote timer."""
++"""Per-decision timings. Write JSON only after the official wall timer stops."""
+ import json
+ import os
++from contextlib import contextmanager
+ from functools import wraps
+-from time import perf_counter_ns
++from time import perf_counter_ns, thread_time_ns, time_ns
+ 
+ active = None
+ stream = None
++screen_stream = None
++
+ 
+ def begin():
+     global active
+-    active = {}
++    active = {"phases": {}, "tree": {}, "stack": [], "counts": {}}
++
++
++def count(name, value):
++    if active is not None:
++        active["counts"][name] = active["counts"].get(name, 0) + value
++
++
++@contextmanager
++def span(name):
++    if active is None:
++        yield
++        return
++    stack = active["stack"]
++    path = (stack[-1][0] + "/" if stack else "") + name
++    # Record nested calls separately to avoid counting children twice.
++    frame = [path, 0, 0]
++    stack.append(frame)
++    start_cpu = thread_time_ns()
++    start = perf_counter_ns()
++    try:
++        yield
++    finally:
++        wall = perf_counter_ns() - start
++        cpu = thread_time_ns() - start_cpu
++        stack.pop()
++        if stack:
++            stack[-1][1] += wall
++            stack[-1][2] += cpu
++        timing = active["tree"].setdefault(path, [0, 0, 0, 0, 0])
++        timing[0] += 1
++        timing[1] += wall
++        timing[2] += wall - frame[1]
++        timing[3] += cpu
++        timing[4] += cpu - frame[2]
++        flat = active["phases"].setdefault(name, [0, 0])
++        flat[0] += 1
++        flat[1] += wall
++
+ 
+ def phase(fn):
+     @wraps(fn)
+     def timed(*args, **kwargs):
+         if active is None:
+             return fn(*args, **kwargs)
+-        start = perf_counter_ns()
+-        try:
++        with span(fn.__name__):
+             return fn(*args, **kwargs)
+-        finally:
+-            elapsed = perf_counter_ns() - start
+-            record = active.setdefault(fn.__name__, [0, 0])
+-            record[0] += 1
+-            record[1] += elapsed
+     return timed
+ 
+-def finish(vehicle, packet, elapsed):
++
++def finish(vehicle, packet, elapsed, cpu, accepted):
+     global active, stream
+-    phases, active = active, None
++    data, active = active, None
++    assert not data["stack"]
+     if stream is None:
+-        stream = open(os.path.join(os.path.dirname(os.environ['MCS_RECEIVER_TIMING_AUDIT']), 'phases.jsonl'), 'w', buffering=1)
+-    print(json.dumps(dict(t=vehicle.simTime, vehicle=str(vehicle.id), offer=packet.pathID, ns=elapsed, phases=phases)), file=stream)
++        folder = os.path.dirname(os.environ["MCS_RECEIVER_TIMING_AUDIT"])
++        stream = open(os.path.join(folder, "phases.jsonl"), "w", buffering=1)
++    tree = data["tree"]
++    root_wall = elapsed - sum(v[1] for k, v in tree.items() if "/" not in k)
++    root_cpu = cpu - sum(v[3] for k, v in tree.items() if "/" not in k)
++    record = dict(schema=2, recorded_unix_ns=time_ns(), t=vehicle.simTime, vehicle=str(vehicle.id),
++                  vehicle_type=vehicle.typeID, offer=packet.pathID,
++                  offer_rank=getattr(packet, "offer_rank", None), accepted=accepted,
++                  ns=elapsed, thread_cpu_ns=cpu, root_self_ns=root_wall,
++                  root_self_cpu_ns=root_cpu, phases=data["phases"],
++                  phase_tree=tree, counts=data["counts"])
++    print(json.dumps(record, separators=(",", ":")), file=stream)
++
++def record_screen(vehicle, packet, reason, wall, cpu):
++    """Time entry filtering and initial collision screening outside the vote."""
++    global screen_stream
++    if screen_stream is None:
++        folder = os.path.dirname(os.environ["MCS_RECEIVER_TIMING_AUDIT"])
++        screen_stream = open(os.path.join(folder, "receiver-screen.jsonl"), "w", buffering=1)
++    row = dict(t=vehicle.simTime, vehicle=str(vehicle.id), offer=packet.pathID,
++               reason=reason, ns=wall, thread_cpu_ns=cpu)
++    print(json.dumps(row, separators=(",", ":")), file=screen_stream)

@@ -1,0 +1,76 @@
+--- a/func/merge_top_five.py
++++ b/func/merge_top_five.py
+@@ -9,11 +9,12 @@
+ 
+ ENABLED = os.environ.get("MCS_MERGE_TOP_FIVE") == "1"
+ LIMIT = 5
++YIELD_LIMIT = 1 if os.environ.get("MCS_SINGLE_YIELD_CANDIDATE") == "1" else LIMIT
+ 
+ 
+-def ranked(paths):
++def ranked(paths, limit=LIMIT):
+     # The legacy minimum-cost selector prefers the last path in a cost tie.
+-    return sorted(reversed(paths), key=lambda p: p.cf)[:LIMIT]
++    return sorted(reversed(paths), key=lambda p: p.cf)[:limit]
+ 
+ 
+ def start_offers(vehicle, candidates):
+@@ -79,7 +80,7 @@
+     if not sent or not sent.get("region"):
+         return None
+     alternatives = vehicle.generateAlterPath(collision, obstacles)
+-    eligible = ranked([p for p in alternatives if not p.isLaneChange])
++    eligible = ranked([p for p in alternatives if not p.isLaneChange], limit=YIELD_LIMIT)
+     for rank, path in enumerate(eligible, 1):
+         try:
+             result = prediction.evaluate(vehicle, packet, path, vehicle.simTime, sent["region"])
+--- a/scripts/run_thesis_batch.py
++++ b/scripts/run_thesis_batch.py
+@@ -382,11 +382,13 @@
+     sumo_home = args.sumo_home.resolve()
+     is_three_way = case["folder"] == "junction" and case["script"] == "junction_three_agree.py"
+     supports_replay_checkpoint = name in ("eval3", "eval5", "eval7")
++    single_yield = getattr(args, "single_yield_candidate", False)
+     env = dict(clean_experiment_environment(),
+                SUMO_HOME=str(sumo_home),
+                PYTHONPATH=str(sumo_home / "tools"),
+                MPLBACKEND="Agg", OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1",
+                MCS_TIV_IMPLEMENTATION="thesis",
++               MCS_SINGLE_YIELD_CANDIDATE="1" if single_yield else "0",
+                MCS_MERGE_TOP_FIVE="1" if args.merge_top_five else "0",
+                MCS_DECELERATION_MODE=("active" if args.deceleration_active else "off"),
+                MCS_DECELERATION_CONVEX_LAMBDA=str(
+@@ -504,6 +506,7 @@
+         },
+         "deceleration_prediction": deceleration_prediction_manifest(args),
+         "merge_top_five": args.merge_top_five,
++        "single_yield_candidate": single_yield,
+         "diagnostic_traces_requested": args.diagnostic_traces,
+         "diagnostic_traces_enabled": bool(args.diagnostic_traces),
+         "vehicle_state_trace_enabled": bool(args.diagnostic_traces and supports_replay_checkpoint),
+@@ -618,6 +621,8 @@
+     parser.add_argument("--merge-top-five", action="store_true",
+                         help="Eval.7 ranked sender and yielding candidates (up to five each); "
+                              "writes per-receiver decision time to receiver-timing.jsonl")
++    parser.add_argument("--single-yield-candidate", action="store_true",
++                        help="with --merge-top-five, score only the cheapest eligible yielding path")
+     parser.add_argument("--deceleration-active", action="store_true",
+                         help="use the proposed deceleration-propagation rule")
+     parser.add_argument(
+@@ -642,6 +647,8 @@
+     parser.add_argument("--resume-checkpoint", type=Path,
+                         help="resume one Eval.3/5/7 task from a paired checkpoint")
+     args = parser.parse_args()
++    if args.single_yield_candidate and not args.merge_top_five:
++        parser.error("--single-yield-candidate requires --merge-top-five")
+     if args.merge_top_five and (args.cases != ["eval7"] or not args.deceleration_active
+             or args.agreement_lease_seconds or args.two_stage_merge_negotiation):
+         parser.error("--merge-top-five requires Eval.7 active prediction with standard agreement")
+@@ -788,6 +795,7 @@
+         "stop_time_s": args.stop_time,
+         "workers": args.workers,
+         "merge_top_five": args.merge_top_five,
++        "single_yield_candidate": args.single_yield_candidate,
+         "diagnostic_traces": bool(args.diagnostic_traces),
+         "checkpoint_interval_s": args.checkpoint_interval,
+         "git": args.run_git_metadata,

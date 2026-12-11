@@ -1,0 +1,213 @@
+--- a/func/merge_top_five.py
++++ b/func/merge_top_five.py
+@@ -2,6 +2,7 @@
+ import copy
+ import os
+ from time import perf_counter_ns
++import vote_probe
+ 
+ import deceleration_prediction as prediction
+ import diagnostic_trace
+@@ -63,9 +64,11 @@
+     if frame_timings is None:
+         return evaluate_conflicting_offer(vehicle, packet, hits[0], obstacles, traci, tiv)
+ 
++    vote_probe.begin()
+     start_ns = perf_counter_ns()
+     vote = evaluate_conflicting_offer(vehicle, packet, hits[0], obstacles, traci, tiv)
+     elapsed_ns = perf_counter_ns() - start_ns
++    vote_probe.finish(vehicle, packet, elapsed_ns)
+     count, total_ns = frame_timings.get(vehicle.id, (0, 0))
+     frame_timings[vehicle.id] = count + 1, total_ns + elapsed_ns
+     return vote
+--- a/func/deceleration_prediction.py
++++ b/func/deceleration_prediction.py
+@@ -219,6 +219,7 @@
+     return latest
+ 
+ 
++@__import__("vote_probe").phase
+ def _followers(leader_id, leader_path, candidates, now, excluded):
+     """Return current-lane and future-merge followers, nearest first."""
+     x, y, hx, hy = _heading(leader_path, now)
+@@ -265,6 +266,7 @@
+             for _, _, vehicle_id, path, gap in sorted(queue)]
+ 
+ 
++@__import__("vote_probe").phase
+ def _propagate_follower(vehicle_id, base, leader, gap):
+     """Predict a follower with 1 s replans and 0.1 s state integration.
+ 
+@@ -295,6 +297,7 @@
+     return SpeedProfile(vehicle_id, base.times, tuple(speeds))
+ 
+ 
++@__import__("vote_probe").phase
+ def _case_profiles(roots, candidates, now):
+     """Build roots and their follower queues for one counterfactual case."""
+     profiles = {vehicle_id: _profile(path, vehicle_id, now)
+@@ -419,6 +422,7 @@
+     return result, accept, reject
+ 
+ 
++@__import__("vote_probe").phase
+ def evaluate(receiver, desired, alternative, now, conflict_region):
+     """Evaluate accept/reject with every detectable following queue."""
+     return _evaluate_detail(receiver, desired, alternative, now, conflict_region)[0]
+--- a/func/cav_merge2512.py
++++ b/func/cav_merge2512.py
+@@ -330,6 +330,7 @@
+ 
+ 
+     #経路同士の重複判定
++    @__import__("vote_probe").phase
+     def checkPathCollision(self, own_path, other_paths, s_type="all"):
+ 
+         collision_list = []
+@@ -942,6 +943,7 @@
+ 
+ 
+     #代替経路を計算
++    @__import__("vote_probe").phase
+     def generateAlterPath(self, path, ob):
+ 
+         collide_path = path["path"]
+--- a/func/cav_merge2512_bus.py
++++ b/func/cav_merge2512_bus.py
+@@ -330,6 +330,7 @@
+ 
+ 
+     #経路同士の重複判定
++    @__import__("vote_probe").phase
+     def checkPathCollision(self, own_path, other_paths, s_type="all"):
+ 
+         collision_list = []
+@@ -942,6 +943,7 @@
+ 
+ 
+     #代替経路を計算
++    @__import__("vote_probe").phase
+     def generateAlterPath(self, path, ob):
+ 
+         collide_path = path["path"]
+--- a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py
++++ b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_car.py
+@@ -293,6 +293,7 @@
+     return frenet_paths
+ 
+ 
++@__import__("vote_probe").phase
+ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos, target_speed, duration):
+     frenet_paths = []
+     target_acc = 0
+@@ -483,6 +484,7 @@
+ 
+ 
+ 
++@__import__("vote_probe").phase
+ def calc_global_paths(fplist, csp):
+     for fp in fplist:
+         # calc global positions
+@@ -530,6 +532,7 @@
+     return True
+ 
+ 
++@__import__("vote_probe").phase
+ def check_paths(fplist, ob, route=None, max_speed=MAX_SPEED, targetPos=None):
+     ok_ind = []
+     for i, _ in enumerate(fplist):
+@@ -553,6 +556,7 @@
+     return [fplist[i] for i in ok_ind]
+ 
+ 
++@__import__("vote_probe").phase
+ def generate_target_course(x, y):
+     csp = cubic_spline_planner.Spline2D(x, y)
+     s = np.arange(0, csp.s[-1], 0.1)
+@@ -569,6 +573,7 @@
+ 
+ 
+ # maxT秒に満たない経路は等速で動くと仮定してmaxT秒分まで補間する
++@__import__("vote_probe").phase
+ def interpolatePath(fplist):
+     
+     for path in fplist:
+--- a/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py
++++ b/PathPlanning/FrenetOptimalTrajectory/frenet_merge_bus.py
+@@ -293,6 +293,7 @@
+     return frenet_paths
+ 
+ 
++@__import__("vote_probe").phase
+ def calc_frenet_paths_yield(c_s, c_s_d, c_s_dd, c_d, c_d_d, c_d_dd, target_pos, target_speed, duration):
+     frenet_paths = []
+     target_acc = 0
+@@ -483,6 +484,7 @@
+ 
+ 
+ 
++@__import__("vote_probe").phase
+ def calc_global_paths(fplist, csp):
+     for fp in fplist:
+         # calc global positions
+@@ -530,6 +532,7 @@
+     return True
+ 
+ 
++@__import__("vote_probe").phase
+ def check_paths(fplist, ob, route=None, max_speed=MAX_SPEED, targetPos=None):
+     ok_ind = []
+     for i, _ in enumerate(fplist):
+@@ -553,6 +556,7 @@
+     return [fplist[i] for i in ok_ind]
+ 
+ 
++@__import__("vote_probe").phase
+ def generate_target_course(x, y):
+     csp = cubic_spline_planner.Spline2D(x, y)
+     s = np.arange(0, csp.s[-1], 0.1)
+@@ -569,6 +573,7 @@
+ 
+ 
+ # maxT秒に満たない経路は等速で動くと仮定してmaxT秒分まで補間する
++@__import__("vote_probe").phase
+ def interpolatePath(fplist):
+     
+     for path in fplist:
+--- /dev/null
++++ b/func/vote_probe.py
+@@ -0,0 +1,34 @@
++"""Single-process diagnostic. All file writes occur outside the official vote timer."""
++import json
++import os
++from functools import wraps
++from time import perf_counter_ns
++
++active = None
++stream = None
++
++def begin():
++    global active
++    active = {}
++
++def phase(fn):
++    @wraps(fn)
++    def timed(*args, **kwargs):
++        if active is None:
++            return fn(*args, **kwargs)
++        start = perf_counter_ns()
++        try:
++            return fn(*args, **kwargs)
++        finally:
++            elapsed = perf_counter_ns() - start
++            record = active.setdefault(fn.__name__, [0, 0])
++            record[0] += 1
++            record[1] += elapsed
++    return timed
++
++def finish(vehicle, packet, elapsed):
++    global active, stream
++    phases, active = active, None
++    if stream is None:
++        stream = open(os.path.join(os.path.dirname(os.environ['MCS_RECEIVER_TIMING_AUDIT']), 'phases.jsonl'), 'w', buffering=1)
++    print(json.dumps(dict(t=vehicle.simTime, vehicle=str(vehicle.id), offer=packet.pathID, ns=elapsed, phases=phases)), file=stream)
